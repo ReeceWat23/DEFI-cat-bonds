@@ -85,6 +85,12 @@ def test_jwt_key_sends_bearer_but_secret_key_does_not():
     assert bonds._headers("sb_secret_abc")["apikey"] == "sb_secret_abc"
 
 
+def test_url_with_rest_path_is_normalised(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", " https://example.supabase.co/rest/v1/ ")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "eyJfake")
+    assert bonds._config()[0] == "https://example.supabase.co"
+
+
 def test_missing_config_raises(monkeypatch):
     for k in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY"):
         monkeypatch.delenv(k, raising=False)

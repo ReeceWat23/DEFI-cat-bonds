@@ -61,7 +61,11 @@ class BondNotFound(LookupError):
 
 
 def _config() -> tuple[str, str]:
-    url = os.environ.get("SUPABASE_URL", "").rstrip("/")
+    url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    # Tolerate the dashboard's "API URL" pasted with its REST path attached.
+    for suffix in ("/rest/v1", "/rest"):
+        if url.endswith(suffix):
+            url = url[: -len(suffix)]
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("SUPABASE_SECRET_KEY", "")
     if not url or not key:
         raise EnvironmentError(
