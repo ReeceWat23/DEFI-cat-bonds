@@ -31,6 +31,20 @@ export const ERC20_ABI = [
 // would let a seller self-report a loss and trigger their own payout.
 export const RHODEX_COMPANY_WALLET = '0xE1ea925Bc3Ef4706ca6a22E72FC83828098377B9'
 
+// Native USDC (Circle) on real networks. Verify against Circle's docs before
+// any mainnet deploy.
+export const MAINNET_USDC = {
+  'Base': '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+}
+
+// Canonical public triggers per real EVM network, same idea as
+// CANONICAL_TRIGGERS below but one pair per chain. Empty until deployed
+// (DEAL 000/script/Setup.s.sol, TRIGGER_TYPE=1 economic / 0 industry), then
+// paste the addresses here. Post deal stays disabled for a type with no
+// trigger on the connected chain.
+export const BASE_TRIGGERS = { economic: '', industry: '' }
+export const BASE_SEPOLIA_TRIGGERS = { economic: '', industry: '' }
+
 export const TESTNET_USDC = {
   'Sepolia': '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
   'Base Sepolia': '0x036CbD53842c5426634e7929541eC2318f3dCF7e',

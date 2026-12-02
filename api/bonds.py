@@ -195,6 +195,91 @@ def link_contract_address(
     return _single(rows, bond_id)
 
 
+def find_by_address(network: str, contract_address: str) -> dict | None:
+    """The row for a deployed bond, or None if it never landed in Supabase.
+    (network, contract_address) is the table's unique key."""
+    if not network or not contract_address:
+        raise ValueError("network and contract_address are required")
+    rows = _request("GET", params={
+        "network": f"eq.{network}", "contract_address": f"eq.{contract_address}", "select": "*",
+    })
+    return rows[0] if rows else None
+
+
+def reconcile_bond(
+    network: str,
+    environment: str,
+    contract_address: str,
+    deal_id=None,
+    trigger_address: str | None = None,
+    product_id: str | None = None,
+    product_version: int | None = None,
+    cedant: str = "",
+    description: str = "",
+    maturity: str = "",
+    value: float = 0,
+) -> dict:
+    """
+    Make sure a deployed bond has exactly one linked Supabase row. Idempotent,
+    so it is safe to call after any deploy, from a retry loop, or by hand from
+    the "Sync" button; calling it twice never makes a second row.
+
+      1. a row already holds (network, contract_address) -> 'ok'. Trigger
+         details are filled in only where the row has none.
+      2. else `deal_id` (the draft row's id, embedded on-chain as CatBond.dealId)
+         names a row with no address yet -> link it -> 'linked'.
+      3. else (draft never existed, or the deal id isn't a row id) -> create
+         a row from what the caller knows -> 'created'.
+
+    Returns {"state": 'ok' | 'linked' | 'created', "bond": row}.
+    Raises ValueError if the draft row is already linked to a different bond.
+    """
+    _check_environment(environment)
+    if not contract_address or not network:
+        raise ValueError("network and contract_address are required")
+    details = {"trigger_address": trigger_address, "product_id": product_id,
+               "product_version": product_version}
+
+    existing = find_by_address(network, contract_address)
+    if existing:
+        missing = {k: (int(v) if k == "product_version" else v) for k, v in details.items()
+                   if v not in (None, "") and existing.get(k) in (None, "")}
+        if missing:
+            existing = _single(_request("PATCH", params={"id": f"eq.{existing['id']}"},
+                                        body=missing, return_rows=True), existing["id"])
+        return {"state": "ok", "bond": existing}
+
+    if str(deal_id or "").isdigit():
+        try:
+            draft = get_bond(deal_id)
+        except BondNotFound:
+            draft = None
+        if draft:
+            if draft.get("contract_address"):
+                raise ValueError(f"bond {deal_id} is already linked to {draft['contract_address']}")
+            row = link_contract_address(deal_id, contract_address, network=network,
+                                        **{k: v for k, v in details.items()})
+            return {"state": "linked", "bond": row}
+
+    if not environment:
+        raise ValueError("environment is required to create a missing bond row")
+    payload = build_bond_payload(
+        cedant=cedant, description=description, maturity=maturity, value=value,
+        contract_address=contract_address, network=network, environment=environment,
+        trigger_address=trigger_address or "", product_id=product_id or "",
+        product_version=int(product_version) if product_version not in (None, "") else None,
+    )
+    try:
+        return {"state": "created", "bond": create_bond(payload)}
+    except requests.HTTPError as e:
+        # Lost a race with another reconcile: the unique key now has a row.
+        if e.response is not None and e.response.status_code == 409:
+            row = find_by_address(network, contract_address)
+            if row:
+                return {"state": "ok", "bond": row}
+        raise
+
+
 def update_bond_status(bond_id, status_code: int) -> dict:
     """Set status_triggered (0 ok / 1 triggered / 2 matured). Returns the updated row."""
     if status_code not in VALID_STATUSES:

@@ -9,7 +9,7 @@ import { FAMILY } from './types'
 import {
   isEvmAddress, sameEvmAddress, evmErrorName,
   useEvmWallet, useEvmBond, useEvmTrigger, useEvmTriggerHistory, useEvmPosition,
-  useEvmActions, useEvmTriggerActions, useEvmCreateTrigger, useEvmCreateBond, useEvmNetworkIdentity,
+  useEvmActions, useEvmTriggerActions, useEvmCreateTrigger, useEvmCreateBond, useEvmNetworkIdentity, useEvmNetwork,
 } from './evm/adapter'
 import {
   isSolanaAddress, useSolanaWallet, useSolanaBond, useSolanaTrigger, useSolanaTriggerHistory,
@@ -20,6 +20,8 @@ import { defaultNetwork, networkById } from './registry'
 
 export { STATUS, FAMILY } from './types'
 export { NETWORKS, networkById, defaultNetwork } from './registry'
+
+export { useEvmNetwork }
 
 /** Families the UI can load bonds on and transact with. */
 export const ENABLED_FAMILIES = [FAMILY.EVM, FAMILY.SOLANA]

@@ -12,7 +12,7 @@ import DOTS from '../../data/worldDots.json'
 const VIEWBOX = '0 0 198 100'
 
 const WEATHER_LAB_URL = 'https://deepmind.google.com/science/weatherlab'
-const BONDS_API = 'http://localhost:5001/bonds'
+const BONDS_API = '/api/bonds'
 
 function useCountUp(target, duration = 900) {
   const [value, setValue] = useState(0)

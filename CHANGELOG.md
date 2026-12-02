@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-01 — Admin deploys on Solana; bond records can't silently go missing
+
+- **Admin Deploy section** has an EVM / Solana switch (Solana default). Company
+  wallet and mint default from the registry, "Use canonical" fills the shared
+  Solana trigger, and a blank Deal ID creates a Supabase draft row first.
+- **`api/bonds.py` `reconcile_bond` + `find_by_address`**, routes
+  `GET /bonds/status` and `POST /bonds/reconcile`: idempotent link-or-create.
+- **`ui/src/lib/bondRecord.js`** (shared by `/admin` and `/build`): link with
+  retry + backoff, localStorage queue for failures. **`BondRecordStatus`**
+  shows whether the row exists, with a manual Sync button.
+
 ## 2026-11-17/18 — Backend moved from Bubble to Supabase
 
 - **Bonds** (`public.rpos`, migration `20261117000000_rpos_cleanup_snake_case.sql`):

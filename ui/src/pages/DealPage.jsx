@@ -530,7 +530,7 @@ export default function DealPage() {
     setDealRecord(null)
     if (!dealId) return
     let cancelled = false
-    fetch(`http://localhost:5001/bonds/${dealId}`)
+    fetch(`/api/bonds/${dealId}`)
       .then(res => (res.ok ? res.json() : null))
       .then(data => { if (!cancelled) setDealRecord(data) })
       .catch(() => { if (!cancelled) setDealRecord(null) })

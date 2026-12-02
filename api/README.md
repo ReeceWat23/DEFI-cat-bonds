@@ -94,6 +94,13 @@ python3 server.py   # http://localhost:5001
 | `GET /bonds/<id>` | `get_bond` (404 for unknown or pre-Supabase ids) |
 | `POST /bonds` | `create_bond`, returns `{"dealId": "<id>"}` |
 | `POST /bonds/link` | `link_contract_address` |
+| `GET /bonds/status?network=&address=` | `find_by_address`, `{exists, bond}`: did this deployed bond land? |
+| `POST /bonds/reconcile` | `reconcile_bond`: idempotent link-or-create, the retry / manual Sync path for any deploy |
+
+Every deploy path should use `ui/src/lib/bondRecord.js` (draft row, deploy
+with its id, `linkWithRetry`). A failed link is queued in localStorage and
+`BondRecordStatus` shows a Sync button; both call `/bonds/reconcile`, which
+never makes a second row.
 
 Dev-only: CORS is wide open and there's no auth. Run it alongside
 `npm run dev` in `ui/`.

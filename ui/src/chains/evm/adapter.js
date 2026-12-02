@@ -105,6 +105,15 @@ export function useEvmWallet() {
 }
 
 /**
+ * The registry entry for the wallet's current EVM chain (triggers, mint,
+ * company wallet), or null if it's a chain RHODEX doesn't list.
+ */
+export function useEvmNetwork() {
+  const { chainId } = useAccount()
+  return NETWORKS.find(n => n.family === FAMILY.EVM && n.chainId === chainId) ?? null
+}
+
+/**
  * Resolves the CAIP-2 id + environment of the wallet's current EVM chain,
  * for the bond store (plan §2.5). Anvil gets a per-run suffix from its
  * block-0 hash, the same id api/networks.py computes. Throws on a chain the

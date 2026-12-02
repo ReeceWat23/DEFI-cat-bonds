@@ -127,5 +127,42 @@ def link_bond():
     return jsonify({"ok": True, "bond": row})
 
 
+@app.get("/bonds/status")
+def bond_status():
+    """Did this deployed bond land in Supabase? `?network=<caip2>&address=<contract>`"""
+    network, address = request.args.get("network", ""), request.args.get("address", "")
+    if not network or not address:
+        return jsonify({"error": "network and address are required"}), 400
+    row = bonds.find_by_address(network, address)
+    return jsonify({"exists": row is not None, "bond": row})
+
+
+@app.post("/bonds/reconcile")
+def reconcile_bond():
+    """
+    Idempotent "make sure this deployed bond has one linked row": the retry
+    and manual-sync path for any deploy, from any page. Safe to call
+    repeatedly. See bonds.reconcile_bond.
+    """
+    body = request.get_json(force=True, silent=True) or {}
+    try:
+        result = bonds.reconcile_bond(
+            network=body.get("network", ""),
+            environment=body.get("environment", ""),
+            contract_address=body.get("contractAddress", ""),
+            deal_id=body.get("dealId"),
+            trigger_address=body.get("triggerAddress"),
+            product_id=body.get("productId"),
+            product_version=body.get("productVersion"),
+            cedant=body.get("cedant", ""),
+            description=body.get("description", ""),
+            maturity=body.get("maturity", ""),
+            value=body.get("value", 0),
+        )
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"ok": True, **result})
+
+
 if __name__ == "__main__":
     app.run(port=5001, debug=True)

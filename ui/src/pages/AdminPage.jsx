@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import {
   useWallet, useBond, useTrigger, useTriggerHistory, useBondPosition,
   useBondActions, useTriggerActions, useCreateTrigger, useCreateBond,
-  makeBondRef, resolveBondRef, isValidAddress, sameAddress, FAMILY, NETWORKS,
+  makeBondRef, resolveBondRef, isValidAddress, sameAddress, FAMILY, NETWORKS, defaultNetwork,
+  useNetworkIdentity,
 } from '../chains'
 import { TESTNET_USDC, RHODEX_COMPANY_WALLET } from '../constants/abis'
 import {
@@ -15,6 +16,8 @@ import { TRIGGER_TYPES, NATCAT_LOSS_PRODUCT } from '../data/historicalLoss'
 import { Accordion, AccordionSection } from '../components/build-bond/Accordion'
 import { GhostButton, FilledButton, Panel } from '../components/build-bond/primitives'
 import LiveBondsMap from '../components/build-bond/LiveBondsMap'
+import BondRecordStatus from '../components/BondRecordStatus'
+import { createDealRecord, linkWithRetry } from '../lib/bondRecord'
 
 // Iteration 2 (sprint plan §3): "use the ghost design system already
 // applied on the Build page... match its tokens, spacing and typography
@@ -23,10 +26,11 @@ import LiveBondsMap from '../components/build-bond/LiveBondsMap'
 // every --wkb-* token and helper class index.css already defines, with
 // zero duplication and zero drift if that palette ever changes.
 
-// Chain the Deploy section creates on. Manage and Trigger status follow the
-// chain of whatever bond/trigger they're showing; Solana bonds are created
-// from Post deal (/build) or DEAL001's `npm run localnet`.
+// Default chain for the rest of the page (wallet buttons, Manage fallback).
+// The Deploy section has its own EVM / Solana switch; Manage and Trigger
+// status follow the chain of whatever bond/trigger they're showing.
 const ADMIN_FAMILY = FAMILY.EVM
+const SOLANA_NET = defaultNetwork(FAMILY.SOLANA)
 
 // ── Shared components ─────────────────────────────────────────────────────────
 
@@ -137,12 +141,18 @@ function PasswordGate({ onUnlock }) {
 // ── Deploy Section ────────────────────────────────────────────────────────────
 
 function DeploySection() {
-  const { address, isConnected } = useWallet(ADMIN_FAMILY)
+  // Chain this section deploys on. Solana is the launch chain, so it's the
+  // default whenever a Solana network is configured (same as Post deal).
+  const [family, setFamily] = useState(SOLANA_NET ? FAMILY.SOLANA : FAMILY.EVM)
+  const onSolana = family === FAMILY.SOLANA
+  const solanaNetId = onSolana ? SOLANA_NET?.id : undefined
+  const addrHint = onSolana ? 'base58 address' : '0x...'
+  const { address, isConnected } = useWallet(family)
 
   const [form, setForm] = useState({
     sponsor: '',
     companyWallet: '',
-    usdc: '',
+    usdc: SOLANA_NET ? SOLANA_NET.mint ?? '' : '',
     couponBps: '500',
     coverage: '75000',
     minInvestment: '25000',
@@ -156,12 +166,28 @@ function DeploySection() {
 
   // The saved addresses are shared with /build and Manage, so one posted on
   // another chain family (a Solana deal) isn't an EVM contract: ignore it.
-  const savedEvm = key => {
+  const savedFor = (key, fam) => {
     const v = localStorage.getItem(key) || ''
-    return isValidAddress(v, ADMIN_FAMILY) ? v : ''
+    return isValidAddress(v, fam) ? v : ''
   }
-  const [triggerAddr, setTriggerAddr] = useState(() => savedEvm('catbond_trigger'))
-  const [bondAddr, setBondAddr] = useState(() => savedEvm('catbond_address'))
+  const [triggerAddr, setTriggerAddr] = useState(() => savedFor('catbond_trigger', family))
+  const [bondAddr, setBondAddr] = useState(() => savedFor('catbond_address', family))
+
+  // Switching chain swaps the company wallet and collateral mint defaults
+  // and re-reads whichever saved addresses belong to the new chain.
+  function chooseFamily(next) {
+    if (next === family) return
+    const nextSolana = next === FAMILY.SOLANA
+    setFamily(next)
+    setTriggerAddr(savedFor('catbond_trigger', next))
+    setBondAddr(savedFor('catbond_address', next))
+    setForm(f => ({
+      ...f,
+      sponsor: '',
+      companyWallet: nextSolana ? SOLANA_NET?.companyWallet ?? '' : RHODEX_COMPANY_WALLET,
+      usdc: nextSolana ? SOLANA_NET?.mint ?? '' : '',
+    }))
+  }
 
   // Pre-fill sponsor from the connected address, company wallet from the
   // fixed constant — never the connected address. That field stays editable
@@ -173,13 +199,14 @@ function DeploySection() {
       setForm(f => ({
         ...f,
         sponsor: f.sponsor || address,
-        companyWallet: f.companyWallet || RHODEX_COMPANY_WALLET,
+        companyWallet: f.companyWallet
+          || (onSolana ? SOLANA_NET?.companyWallet ?? '' : RHODEX_COMPANY_WALLET),
       }))
     }
-  }, [address])
+  }, [address, onSolana])
 
   // Trigger creation (a contract deploy on EVM)
-  const createTrigger = useCreateTrigger(ADMIN_FAMILY)
+  const createTrigger = useCreateTrigger(family, solanaNetId)
   const {
     isWriting: triggerPending, isConfirming: triggerConfirming, isConfirmed: triggerConfirmed,
     hash: triggerTxHash, error: triggerError,
@@ -194,7 +221,13 @@ function DeploySection() {
   }, [createTrigger.createdAddress])
 
   // Bond creation
-  const createBond = useCreateBond(ADMIN_FAMILY)
+  const createBond = useCreateBond(family, solanaNetId)
+  const networkIdentity = useNetworkIdentity(family, solanaNetId)
+  // What the Supabase row needs once the bond is on-chain; set by handleDeployBond.
+  const pendingLink = useRef(null)
+  const [deployLink, setDeployLink] = useState(null)   // the link, once the bond address is known
+  const [linkNote, setLinkNote] = useState('')
+  const [recordKey, setRecordKey] = useState(0)        // bump to re-check the record
   const {
     isWriting: bondPending, isConfirming: bondConfirming, isConfirmed: bondConfirmed,
     hash: bondTxHash, error: bondError,
@@ -205,6 +238,18 @@ function DeploySection() {
       const addr = createBond.createdAddress
       setBondAddr(addr)
       localStorage.setItem('catbond_address', addr)
+      // Step 3 of the deploy handshake: attach the address to the Supabase
+      // row, retrying, and queue it if the API stays down (lib/bondRecord.js).
+      const base = pendingLink.current
+      if (base) {
+        const link = { ...base, contractAddress: addr }
+        setDeployLink(link)
+        setLinkNote('Linking to Supabase…')
+        linkWithRetry(link).then(r => {
+          setLinkNote(r.ok ? '' : `Auto-link failed (${r.error}). Queued: use Sync below.`)
+          setRecordKey(k => k + 1)
+        })
+      }
     }
   }, [createBond.createdAddress])
 
@@ -213,19 +258,22 @@ function DeploySection() {
   // Saved addresses can outlive the chain they were deployed on (every anvil
   // restart wipes state), so check something actually lives at each one.
   // `exists` is undefined while loading, false when nothing is there.
-  const { trigger: savedTrigger } = useTrigger(ADMIN_FAMILY, isValidAddress(triggerAddr, ADMIN_FAMILY) ? triggerAddr : undefined)
+  const { trigger: savedTrigger } = useTrigger(family, isValidAddress(triggerAddr, family) ? triggerAddr : undefined, solanaNetId)
   const { bond: savedBond } = useBond(makeBondRef(bondAddr))
   const triggerMissing = !!triggerAddr && savedTrigger?.exists === false
   const bondMissing    = !!bondAddr && savedBond?.exists === false
 
   function handleDeployTrigger() {
-    if (!isValidAddress(form.companyWallet, ADMIN_FAMILY)) return alert('Enter a valid company wallet address')
+    if (!isValidAddress(form.companyWallet, family)) return alert('Enter a valid company wallet address')
     // dealType still selects which of the product's two metrics this
     // trigger reports on — it's just a valuePath snapshot now, not a
     // constructor arg the trigger stores directly. See historicalLoss.js.
     const triggerType = form.dealType === '0' ? TRIGGER_TYPES.industry : TRIGGER_TYPES.economic
     createTrigger.create({
-      owner:        form.companyWallet,   // owner and reporter — single wallet for now
+      // EVM: company wallet is owner and reporter. Solana: the connected wallet
+      // signs the trigger into existence, so it is the owner; the company
+      // wallet is still the reporter.
+      owner:        onSolana ? address : form.companyWallet,
       reporter:     form.companyWallet,
       productId:    NATCAT_LOSS_PRODUCT.productId,
       version:      NATCAT_LOSS_PRODUCT.version,
@@ -236,13 +284,13 @@ function DeploySection() {
     })
   }
 
-  function handleDeployBond() {
+  async function handleDeployBond() {
     if (!triggerAddr) return alert('Deploy trigger first (Step 1)')
-    if (!isValidAddress(triggerAddr, ADMIN_FAMILY)) return alert('The saved trigger is not an EVM address. Run Step 1 to deploy one.')
+    if (!isValidAddress(triggerAddr, family)) return alert(`The saved trigger is not a ${onSolana ? 'Solana' : 'EVM'} address. Run Step 1 to deploy one.`)
     if (triggerMissing) return alert(`No trigger found at ${triggerAddr} on the connected network — it's probably from an earlier chain. Run Step 1 to deploy a fresh one.`)
-    if (!isValidAddress(form.sponsor, ADMIN_FAMILY)) return alert('Invalid sponsor address')
-    if (!isValidAddress(form.companyWallet, ADMIN_FAMILY)) return alert('Invalid company wallet address')
-    if (!isValidAddress(form.usdc, ADMIN_FAMILY)) return alert('Invalid USDC address')
+    if (!isValidAddress(form.sponsor, family)) return alert('Invalid sponsor address')
+    if (!isValidAddress(form.companyWallet, family)) return alert('Invalid company wallet address')
+    if (!isValidAddress(form.usdc, family)) return alert(onSolana ? 'Invalid collateral mint address' : 'Invalid USDC address')
     const thresholdB = parseFloat(form.lossThresholdB)
     if (!form.lossThresholdB || isNaN(thresholdB) || thresholdB <= 0)
       return alert('Enter a loss threshold in billions (e.g. 370 for $370B)')
@@ -261,6 +309,31 @@ function DeploySection() {
       if (!(coverage > 0n)) return alert('Coverage amount must be more than 0')
       if (!(minInv > 0n) || minInv > coverage) return alert('Min investment must be more than 0 and no larger than the coverage amount')
       if (isNaN(couponBps) || couponBps < 0 || couponBps > 10000) return alert('Coupon rate must be between 0 and 10000 BPS')
+      // Handshake step 1: a draft row first, so its id goes on-chain as the
+      // dealId. A numeric Deal ID typed in the form is an existing draft; any
+      // other text is used as-is and the row is created after deploy.
+      const { network, environment } = await networkIdentity()
+      let dealId = form.dealId.trim()
+      const maturity = new Date(Date.now() + (Number(form.subDays) + Number(form.termDays)) * 86_400_000)
+        .toISOString().slice(0, 10)
+      const trigger = {
+        address: triggerAddr,
+        productId: savedTrigger?.productId,
+        productVersion: savedTrigger?.version !== undefined ? Number(savedTrigger.version) : undefined,
+      }
+      const cedant = form.sellerName || 'Sponsor'
+      const description = `${dealTypeLabel} bond, ${form.termDays}-day term.`
+      const value = Number(form.coverage)
+      if (!dealId) {
+        try {
+          dealId = await createDealRecord({ cedant, description, maturity, value, trigger, network, environment })
+        } catch (e) {
+          return alert(`Couldn't create the bond record, so nothing was deployed: ${e.message}\nIs api/server.py running?`)
+        }
+      }
+      pendingLink.current = { network, environment, dealId, trigger, cedant, description, maturity, value }
+      setDeployLink(null)
+      setLinkNote('')
       createBond.create({
         sponsor:              form.sponsor,
         companyWallet:        form.companyWallet,
@@ -273,12 +346,20 @@ function DeploySection() {
         subscriptionDuration: subDur,
         termDuration:         termDur,
         sellerName:           form.sellerName,
-        dealId:               form.dealId,
+        dealId,
         exposure:             [],
       })
     } catch (e) {
       alert('Invalid parameter: ' + e.message)
     }
+  }
+
+  // Solana: the network's shared, already-reported-to trigger for this deal
+  // type (devnet.json). Using it beats deploying a fresh trigger per deal.
+  const canonicalTrigger = onSolana ? SOLANA_NET?.triggers?.[form.dealType === '0' ? 'industry' : 'economic'] : undefined
+  function useCanonicalTrigger() {
+    setTriggerAddr(canonicalTrigger)
+    localStorage.setItem('catbond_trigger', canonicalTrigger)
   }
 
   const dealTypeLabel = form.dealType === '0' ? 'Industry Loss (insured)' : 'Economic Loss (total)'
@@ -293,34 +374,47 @@ function DeploySection() {
 
   return (
     <div>
+      <div className="flex items-center gap-2 mb-4">
+        <span className="text-xs text-[var(--wkb-ink-muted)] mr-1">Deploy on</span>
+        {[[FAMILY.SOLANA, 'Solana'], [FAMILY.EVM, 'EVM']].map(([fam, name]) => (
+          fam === family
+            ? <FilledButton key={fam}>{name}</FilledButton>
+            : <GhostButton key={fam} onClick={() => chooseFamily(fam)}>{name}</GhostButton>
+        ))}
+        {onSolana && (
+          <span className="text-xs text-[var(--wkb-ink-muted)] ml-2">
+            {SOLANA_NET ? SOLANA_NET.label : 'No Solana network configured'} · connect the Solana wallet above
+          </span>
+        )}
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
         <FormField
           label="Sponsor Address"
           value={form.sponsor}
           onChange={set('sponsor')}
-          placeholder="0x..."
+          placeholder={addrHint}
           hint="Deposits coupon budget; receives principal if triggered"
         />
         <FormField
           label="Company Wallet"
           value={form.companyWallet}
           onChange={set('companyWallet')}
-          placeholder="0x..."
+          placeholder={addrHint}
           hint="Authorized to call settle() and markMatured()"
         />
 
         {/* USDC with testnet presets */}
         <div className="sm:col-span-2">
-          <label className="block text-xs text-[var(--wkb-ink-muted)] mb-1">USDC Address</label>
+          <label className="block text-xs text-[var(--wkb-ink-muted)] mb-1">{onSolana ? 'USDC Mint' : 'USDC Address'}</label>
           <div className="flex gap-2">
             <input
               type="text"
               value={form.usdc}
               onChange={set('usdc')}
-              placeholder="0x..."
+              placeholder={addrHint}
               className="flex-1 rounded-[8px] border border-[var(--wkb-hairline)] bg-transparent px-3 py-2 text-sm wkb-mono text-[var(--wkb-ink)] placeholder-[var(--wkb-ink-muted)] focus:outline-none focus:border-[var(--wkb-ink-muted)]"
             />
-            <select
+            {!onSolana && <select
               onChange={e => e.target.value && setForm(f => ({ ...f, usdc: e.target.value }))}
               className="rounded-[8px] border border-[var(--wkb-hairline)] bg-transparent px-3 py-2 text-xs text-[var(--wkb-ink-muted)] cursor-pointer focus:outline-none focus:border-[var(--wkb-ink-muted)]"
               defaultValue=""
@@ -329,7 +423,7 @@ function DeploySection() {
               {Object.entries(TESTNET_USDC).map(([name, addr]) => (
                 <option key={addr} value={addr}>{name}</option>
               ))}
-            </select>
+            </select>}
           </div>
         </div>
 
@@ -382,7 +476,7 @@ function DeploySection() {
           value={form.dealId}
           onChange={set('dealId')}
           placeholder="web2 Deal store record id, if any"
-          hint="CatBond.dealId — the bidirectional link; leave blank for a manual test deploy"
+          hint="Blank: a Supabase bond record is created and its id used. A number: links that existing draft. Other text: used as-is, record created after deploy."
         />
 
         {/* Trigger + threshold configuration — dealType picks the trigger's
@@ -451,6 +545,9 @@ function DeploySection() {
               </div>
             )}
           </div>
+          {canonicalTrigger && triggerAddr !== canonicalTrigger && (
+            <GhostButton className="flex-shrink-0" onClick={useCanonicalTrigger}>Use canonical</GhostButton>
+          )}
           <GhostButton
             highlight
             className="flex-shrink-0"
@@ -500,6 +597,13 @@ function DeploySection() {
           error={bondError}
         />
       </div>
+
+      {deployLink && deployLink.contractAddress === bondAddr && (
+        <div className="mt-3">
+          {linkNote && <div className="text-xs text-[var(--wkb-ink-muted)]">{linkNote}</div>}
+          <BondRecordStatus link={deployLink} refreshKey={recordKey} />
+        </div>
+      )}
 
       {bondAddr && !bondMissing && !triggerMissing && (
         <div className="mt-4 rounded-[10px] border border-green-200 bg-green-50 p-4 text-sm">

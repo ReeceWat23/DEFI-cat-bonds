@@ -9,7 +9,10 @@
 // genesis-hash id and addresses always match the running validator).
 
 import { FAMILY } from './types'
-import { CANONICAL_TRIGGERS, LOCAL_RDX_TOKEN, RHODEX_COMPANY_WALLET, TESTNET_USDC } from '../constants/abis'
+import {
+  CANONICAL_TRIGGERS, LOCAL_RDX_TOKEN, RHODEX_COMPANY_WALLET, TESTNET_USDC, MAINNET_USDC,
+  BASE_TRIGGERS, BASE_SEPOLIA_TRIGGERS,
+} from '../constants/abis'
 
 const localSolana = Object.values(
   import.meta.glob('./solana/localnet.json', { eager: true, import: 'default' }),
@@ -51,7 +54,16 @@ export const NETWORKS = [
   },
   {
     id: 'eip155:84532', family: FAMILY.EVM, environment: 'testnet', label: 'Base Sepolia',
-    chainId: 84532, rpcUrl: '', mint: TESTNET_USDC['Base Sepolia'], triggers: {},
+    chainId: 84532, rpcUrl: '', mint: TESTNET_USDC['Base Sepolia'],
+    triggers: Object.fromEntries(Object.entries(BASE_SEPOLIA_TRIGGERS).filter(([, a]) => a)),
+    companyWallet: RHODEX_COMPANY_WALLET,
+  },
+  {
+    // Launch chain: native USDC, no program-deploy cost, ~cents per bond.
+    id: 'eip155:8453', family: FAMILY.EVM, environment: 'mainnet', label: 'Base',
+    chainId: 8453, rpcUrl: import.meta.env.VITE_BASE_RPC_URL || '', mint: MAINNET_USDC['Base'],
+    triggers: Object.fromEntries(Object.entries(BASE_TRIGGERS).filter(([, a]) => a)),
+    companyWallet: RHODEX_COMPANY_WALLET,
   },
   {
     id: 'eip155:421614', family: FAMILY.EVM, environment: 'testnet', label: 'Arbitrum Sepolia',

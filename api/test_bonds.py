@@ -132,6 +132,75 @@ def test_link_can_set_network(captured):
                                 "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"}
 
 
+# ── reconcile (idempotent "did it land? make it land") ──────────────────────────
+
+NET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
+
+
+def test_reconcile_existing_row_is_a_noop(captured):
+    calls, responses = captured
+    responses.append(_FakeResp([{"id": 7, "contract_address": "Bond1", "trigger_address": "T"}]))
+    out = bonds.reconcile_bond(NET, "testnet", "Bond1", deal_id="7", trigger_address="T")
+    assert out["state"] == "ok" and out["bond"]["id"] == 7
+    assert [c["method"] for c in calls] == ["GET"]
+    assert calls[0]["params"]["network"] == f"eq.{NET}"
+
+
+def test_reconcile_fills_missing_trigger_details_only(captured):
+    calls, responses = captured
+    responses.append(_FakeResp([{"id": 7, "contract_address": "Bond1", "trigger_address": None, "product_id": "natcat_loss"}]))
+    responses.append(_FakeResp([{"id": 7}]))
+    bonds.reconcile_bond(NET, "testnet", "Bond1", trigger_address="T", product_id="other")
+    assert calls[1]["method"] == "PATCH"
+    assert calls[1]["json"] == {"trigger_address": "T"}   # product_id already set, left alone
+
+
+def test_reconcile_links_the_draft_row(captured):
+    calls, responses = captured
+    responses.append(_FakeResp([]))                                     # nothing at this address
+    responses.append(_FakeResp([{"id": 7, "contract_address": None}]))  # draft exists
+    responses.append(_FakeResp([{"id": 7, "contract_address": "Bond1"}]))
+    out = bonds.reconcile_bond(NET, "testnet", "Bond1", deal_id="7")
+    assert out["state"] == "linked"
+    assert calls[2]["method"] == "PATCH" and calls[2]["params"] == {"id": "eq.7"}
+    assert calls[2]["json"] == {"contract_address": "Bond1", "network": NET}
+
+
+def test_reconcile_refuses_a_draft_linked_elsewhere(captured):
+    calls, responses = captured
+    responses.append(_FakeResp([]))
+    responses.append(_FakeResp([{"id": 7, "contract_address": "OtherBond"}]))
+    with pytest.raises(ValueError, match="already linked"):
+        bonds.reconcile_bond(NET, "testnet", "Bond1", deal_id="7")
+
+
+def test_reconcile_creates_a_row_when_there_is_no_draft(captured):
+    calls, responses = captured
+    responses.append(_FakeResp([]))
+    responses.append(_FakeResp([{"id": 9, "contract_address": "Bond1"}]))
+    out = bonds.reconcile_bond(NET, "testnet", "Bond1", deal_id="ADMIN-123", cedant="Acme", value=1000)
+    assert out["state"] == "created"
+    assert calls[1]["method"] == "POST"
+    assert calls[1]["json"]["contract_address"] == "Bond1"
+    assert calls[1]["json"]["network"] == NET and calls[1]["json"]["cedant"] == "Acme"
+
+
+def test_reconcile_create_survives_a_race(captured):
+    calls, responses = captured
+    responses.append(_FakeResp([]))
+    responses.append(_FakeResp({"code": "23505"}, status=409))            # someone else inserted first
+    responses.append(_FakeResp([{"id": 9, "contract_address": "Bond1"}]))
+    out = bonds.reconcile_bond(NET, "testnet", "Bond1")
+    assert out["state"] == "ok" and out["bond"]["id"] == 9
+
+
+def test_reconcile_needs_environment_to_create(captured):
+    calls, responses = captured
+    responses.append(_FakeResp([]))
+    with pytest.raises(ValueError, match="environment"):
+        bonds.reconcile_bond(NET, "", "Bond1")
+
+
 def test_list_filters_by_environment_and_network(captured):
     calls, responses = captured
     responses.append(_FakeResp([]))

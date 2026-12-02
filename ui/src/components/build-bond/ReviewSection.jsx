@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useWallet, useTrigger, useCreateBond, useNetworkIdentity, isValidAddress, FAMILY, defaultNetwork } from '../../chains'
+import { useWallet, useTrigger, useCreateBond, useNetworkIdentity, useEvmNetwork, isValidAddress, FAMILY, defaultNetwork } from '../../chains'
 import { FilledButton, GhostButton, Panel } from './primitives'
-import { TESTNET_USDC, LOCAL_RDX_TOKEN, RHODEX_COMPANY_WALLET, CANONICAL_TRIGGERS } from '../../constants/abis'
+import { TESTNET_USDC, LOCAL_RDX_TOKEN } from '../../constants/abis'
 import { REGIONS } from '../../data/regionTaxonomy'
 import { TRIGGER_TYPES } from '../../data/historicalLoss'
 import { parseUSDC, formatUSDC, daysToSeconds } from '../../lib/utils'
+import { createDealRecord, linkWithRetry } from '../../lib/bondRecord'
+import BondRecordStatus from '../BondRecordStatus'
 
 // Fixed, hidden-from-the-sponsor deal mechanics — the workshop's whole point
 // is never showing a term sheet, so these don't get their own form fields.
@@ -27,13 +29,6 @@ function guessSellerName(website) {
   }
 }
 
-// Local Flask dev server (api/server.py) — the one sanctioned hop between
-// the browser and the bond store (Supabase). Mirrors api/deploy_deal.py's two-write handshake
-// (create draft record -> dealId -> deploy on-chain with it embedded ->
-// link the deployed address back) but reached from the browser instead of
-// a script.
-const BONDS_API = 'http://localhost:5001/bonds'
-
 // Solana network deals are posted to: localnet while DEAL001's validator
 // setup has run, else devnet. Its registry entry supplies the canonical
 // triggers, company wallet and collateral mint (chains/registry.js).
@@ -46,31 +41,6 @@ const DEFAULT_FAMILY = SOLANA_NET ? FAMILY.SOLANA : FAMILY.EVM
 function estimateMaturityDate() {
   const days = SUBSCRIPTION_DAYS + TERM_DAYS
   return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
-}
-
-async function createDealRecord({ website, description, raise, trigger, network, environment }) {
-  const res = await fetch(BONDS_API, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      cedant: guessSellerName(website),
-      description,
-      maturity: estimateMaturityDate(),
-      value: raise,
-      triggerAddress: trigger.address,
-      productId: trigger.productId,
-      productVersion: trigger.productVersion,
-      network,
-      environment,
-    }),
-  })
-  if (!res.ok) {
-    const detail = await res.json().catch(() => ({}))
-    throw new Error(detail.error || `create-bond failed (${res.status})`)
-  }
-  const data = await res.json()
-  if (!data.dealId) throw new Error(data.error || 'the bond store did not return a bond id')
-  return data.dealId
 }
 
 function ConnectButton({ family }) {
@@ -105,9 +75,12 @@ export default function ReviewSection({ state, network }) {
   // bond of that type, is the whole feature. See constants/abis.js.
   const [family, setFamily] = useState(DEFAULT_FAMILY)
   const onSolana = family === FAMILY.SOLANA
-  const canonical = onSolana ? (SOLANA_NET?.triggers ?? {}) : CANONICAL_TRIGGERS
+  // EVM: triggers, company wallet and mint come from the registry entry of
+  // whichever chain the wallet is on (Base, Base Sepolia, anvil…).
+  const evmNet = useEvmNetwork()
+  const canonical = (onSolana ? SOLANA_NET?.triggers : evmNet?.triggers) ?? {}
   const triggerAddr = triggerType ? canonical[triggerType.id] ?? null : null
-  const companyWallet = onSolana ? SOLANA_NET?.companyWallet : RHODEX_COMPANY_WALLET
+  const companyWallet = onSolana ? SOLANA_NET?.companyWallet : evmNet?.companyWallet
   const solanaNetId = onSolana ? SOLANA_NET?.id : undefined
   const { address, isConnected } = useWallet(family)
 
@@ -128,6 +101,11 @@ export default function ReviewSection({ state, network }) {
 
   // Solana: the network's collateral mint is known, so pre-fill it.
   const [usdcAddr, setUsdcAddr] = useState(onSolana ? SOLANA_NET?.mint ?? '' : '')
+  // EVM: on a real network (Base) pre-fill that network's USDC, unless the
+  // sponsor already typed something.
+  useEffect(() => {
+    if (!onSolana && evmNet?.mint && evmNet.environment !== 'local') setUsdcAddr(u => u || evmNet.mint)
+  }, [onSolana, evmNet?.id])
   function chooseChain(next) {
     if (next === family) return
     setFamily(next)
@@ -137,6 +115,9 @@ export default function ReviewSection({ state, network }) {
   const createBond = useCreateBond(family, solanaNetId)
   const networkIdentity = useNetworkIdentity(family, solanaNetId)
   const [dealNetwork, setDealNetwork] = useState(null)
+  const [dealEnvironment, setDealEnvironment] = useState(null)
+  const [dealLink, setDealLink] = useState(null)
+  const [recordKey, setRecordKey] = useState(0)
   const { isWriting: bondPending, isConfirming: bondConfirming, error: bondError } = createBond.tx
 
   const [bondAddr, setBondAddr] = useState(null)
@@ -150,17 +131,16 @@ export default function ReviewSection({ state, network }) {
       setBondAddr(addr)
       localStorage.setItem('catbond_address', addr)
       localStorage.setItem('catbond_trigger', triggerAddr)
-      // Step 3 of the handshake — link the now-deployed address back onto
-      // the bond record. Fire-and-forget: the on-chain deploy already
-      // succeeded and carries dealId itself, so a failed link here doesn't
-      // block the UI, just logs — the record stays creatable/linkable by
-      // hand later via bonds.link_contract_address(dealId, addr).
+      // Step 3 of the handshake: attach the deployed address to the record,
+      // retrying and queueing if the API is down (lib/bondRecord.js). The
+      // on-chain deploy already succeeded, so a failure here only shows the
+      // Sync control below instead of blocking.
       if (dealId) {
-        fetch(`${BONDS_API}/link`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dealId, contractAddress: addr, network: dealNetwork }),
-        }).catch(e => console.error('[postDeal] link-bond failed', e))
+        const link = { network: dealNetwork, environment: dealEnvironment, contractAddress: addr, dealId,
+                       trigger: { address: triggerAddr, productId: triggerProductId,
+                                  productVersion: triggerProductVersion !== undefined ? Number(triggerProductVersion) : undefined } }
+        setDealLink(link)
+        linkWithRetry(link).then(() => setRecordKey(k => k + 1))
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -184,9 +164,11 @@ export default function ReviewSection({ state, network }) {
       // Which chain the row lives on: CAIP-2 id + environment (plan §2.5).
       const { network, environment } = await networkIdentity()
       setDealNetwork(network)
+      setDealEnvironment(environment)
       newDealId = await createDealRecord({
         network, environment,
-        website: state.disclosure.website, description, raise: layer.raise,
+        cedant: guessSellerName(state.disclosure.website),
+        description, maturity: estimateMaturityDate(), value: layer.raise,
         trigger: {
           address: triggerAddr,
           productId: triggerProductId,
@@ -233,6 +215,7 @@ export default function ReviewSection({ state, network }) {
         </h3>
         <p className="text-xs wkb-mono text-[var(--wkb-ink-muted)] break-all mb-5">{bondAddr}</p>
         <FilledButton as={Link} to="/deal">View your deal →</FilledButton>
+        {dealLink && <div className="flex justify-center"><BondRecordStatus link={dealLink} refreshKey={recordKey} /></div>}
       </Panel>
     )
   }
@@ -322,6 +305,7 @@ export default function ReviewSection({ state, network }) {
               SOLANA_NET?.mint && <option value={SOLANA_NET.mint}>{SOLANA_NET.environment === 'local' ? 'Local (Solana RDX)' : 'Circle devnet USDC'}</option>
             ) : (
               <>
+                {evmNet?.mint && evmNet.environment === 'mainnet' && <option value={evmNet.mint}>{evmNet.label} USDC</option>}
                 <option value={LOCAL_RDX_TOKEN}>Local (Anvil RDX)</option>
                 {Object.entries(TESTNET_USDC).map(([name, addr]) => <option key={addr} value={addr}>{name}</option>)}
               </>
