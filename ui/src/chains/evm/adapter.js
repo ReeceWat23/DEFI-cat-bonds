@@ -93,12 +93,16 @@ function useEvmReceipt(hash) {
 // ── Wallet ───────────────────────────────────────────────────────────────────
 
 export function useEvmWallet() {
-  const { address, isConnected } = useAccount()
+  const { address, isConnected, connector } = useAccount()
   const { connect } = useConnect()
   const { disconnect } = useDisconnect()
+  // wagmi remembers the last wallet in localStorage as a plain object. Until
+  // (or unless) it really reconnects, it has an address but no methods, and
+  // any write throws "connector.getChainId is not a function". Not connected.
+  const ready = isConnected && typeof connector?.getChainId === 'function'
   return {
-    address,
-    isConnected,
+    address: ready ? address : undefined,
+    isConnected: ready,
     connect: () => connect({ connector: injected() }),
     disconnect: () => disconnect(),
   }
