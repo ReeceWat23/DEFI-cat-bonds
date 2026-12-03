@@ -276,7 +276,7 @@ export default function HowItWorksBlock() {
   return (
     <section ref={stageRef} id="s6" className={`${s.stage} relative h-screen overflow-hidden`}>
       <div className="absolute left-6 top-8 z-20 md:left-14 md:top-10">
-        <SectionMarker n="06" title="Modularity" />
+        <SectionMarker n="04" title="Modularity" />
       </div>
 
       <div ref={hostRef} className="absolute inset-0 z-[1] [&>canvas]:block [&>canvas]:h-full [&>canvas]:w-full" />

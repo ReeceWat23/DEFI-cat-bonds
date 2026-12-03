@@ -1,0 +1,82 @@
+/* Service 01 / 02. Same light field, navy ink and glass panels as the rest of /. */
+
+.tabs { display: flex; gap: 32px; border-bottom: 1px solid rgba(45,66,116,.25); }
+.tab { flex: none; text-align: left; padding: 14px 0 12px; color: var(--navy);
+  opacity: .55; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; background: none; }
+.tab:hover { opacity: .85; }
+.tabOn { opacity: 1; border-bottom-color: var(--accent); }
+
+.panel { animation: fadeUp .45s ease-out both; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* Risk picker: flat chips, thin border when unselected, filled when picked. */
+.risk { font-size: 12px; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(45,66,116,.35);
+  color: var(--navy); background: transparent; cursor: pointer; }
+.risk:hover { background: rgba(255,255,255,.35); }
+.riskOn { background: var(--navy); border-color: var(--navy); color: #fff; }
+.riskOn:hover { background: var(--navy); }
+
+.visual { border-radius: 18px; padding: 22px; color: var(--navy);
+  background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,.42));
+  border: 1px solid rgba(255,255,255,.55); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+
+/* SVG parts. Start hidden; `.play` (added once in view) runs them. */
+.axis { stroke: rgba(45,66,116,.35); stroke-width: 1; }
+.curve { fill: none; stroke: var(--navy); stroke-width: 1.6; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.tail { fill: var(--accent); opacity: 0; }
+.trigger { stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 4 4; opacity: 0; }
+.svgLabel { font: 500 10px 'IBM Plex Mono', monospace; fill: var(--navy); opacity: 0; }
+.svgMuted { font: 400 10px 'IBM Plex Mono', monospace; fill: var(--navy); opacity: .5; }
+.dot { fill: var(--navy); opacity: 0; }
+
+.play .curve { animation: draw 1.2s ease-out forwards; }
+.play .curve.slow { animation-duration: 2.8s; animation-timing-function: linear; }
+.play .tail { animation: fadeTo .6s ease-out .9s forwards; --o: .35; }
+.play .trigger { animation: fadeTo .4s ease-out .6s forwards; --o: 1; }
+.play .svgLabel { animation: fadeTo .4s ease-out .8s forwards; --o: 1; }
+.play .tailText { animation-delay: 1.2s; }
+.play .dot { animation: fadeTo .3s ease-out forwards; --o: 1; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes fadeTo { to { opacity: var(--o, 1); } }
+
+.barTrack { margin-top: 8px; height: 8px; border-radius: 4px; background: rgba(45,66,116,.15); overflow: hidden; }
+.barFill { height: 100%; width: 0; background: var(--accent); }
+.play .barFill { animation: grow 1s ease-out .4s forwards; }
+@keyframes grow { to { width: var(--to); } }
+.barGrow { height: 100%; background: var(--accent); }
+
+.chip { display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 8px;
+  border: 1px solid rgba(45,66,116,.2); opacity: .35; transition: opacity .3s, background .3s, border-color .3s; }
+.chip .label { font-size: 9px; }
+.chipOn { opacity: 1; background: rgba(255,255,255,.45); border-color: rgba(255,255,255,.7); }
+
+@media (max-width: 520px) {
+  .tabs { gap: 20px; }
+  .tabNum { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel { animation: none; }
+  .curve { stroke-dashoffset: 0; }
+  .tail { opacity: .35; }
+  .trigger, .svgLabel, .dot { opacity: 1; }
+  .barFill { width: var(--to); }
+  .play .curve, .play .tail, .play .trigger, .play .svgLabel, .play .dot, .play .barFill { animation: none; }
+}
+
+/* Info hover: a small circled "i"; the note appears on hover or focus. */
+.info { position: relative; display: inline-flex; }
+.infoBtn { width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(45,66,116,.5); color: var(--navy);
+  font: 500 10px/14px 'IBM Plex Mono', monospace; text-align: center; background: none; cursor: help; opacity: .75; }
+.infoBtn:hover, .infoBtn:focus-visible { opacity: 1; }
+.infoTip { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); width: max-content; max-width: 260px;
+  padding: 9px 11px; border-radius: 8px; background: var(--navy); color: #fff; font-size: 12px; line-height: 1.45;
+  opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 5; }
+.info:hover .infoTip, .infoBtn:focus-visible + .infoTip { opacity: 1; }
+@media (max-width: 520px) { .infoTip { left: auto; right: -8px; transform: none; max-width: 220px; } }
+
+/* Loss-history columns grow up from the baseline. */
+.col { width: 100%; height: 0; border-radius: 3px 3px 0 0; background: var(--accent); opacity: .85; }
+.play .col { animation: rise .7s ease-out forwards; }
+@keyframes rise { to { height: var(--h); } }
+@media (prefers-reduced-motion: reduce) { .col { height: var(--h); } .play .col { animation: none; } }

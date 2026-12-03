@@ -46,7 +46,7 @@ export default function Scale() {
 
       <div className="pointer-events-none relative z-20 mx-auto flex h-full max-w-[1180px] flex-col justify-between py-24 text-navy">
         <div>
-          <SectionMarker n="05" title="The scale of the unlock" />
+          <SectionMarker n="03" title="The scale of the unlock" />
           <h2 className="max-w-[22ch] text-[clamp(24px,2.8vw,38px)] font-light leading-tight">What Rhodex unlocks.</h2>
           <p className="mt-3 max-w-[44ch] text-[13px]">Capital markets are <b className="font-medium">2,678×</b> the cat bond market and <b className="font-medium">230×</b> reinsurance capital.</p>
         </div>
