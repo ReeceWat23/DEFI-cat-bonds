@@ -25,7 +25,7 @@ Check: Admin Trigger status shows each trigger with owner and reporter = `0xE1ea
 Post deal on `/build` needs a $1M raise, so use Admin:
 
 - Sponsor = wallet A, USDC preset "Base Sepolia", coverage `100`, min investment `10`, coupon `500` bps, sub days `0.01`, term days `0.02`, loss threshold e.g. `370` for economic loss ($B).
-- Leave Deal ID blank so a Supabase row is created. Admin uses the trigger address saved by the last Deploy Trigger (the "Use canonical" button is Solana-only), so deploy or re-select the right deal type's trigger first.
+- Leave Deal ID blank so a Supabase row is created. Once `BASE_SEPOLIA_TRIGGERS` is filled in, **Use canonical** selects the right trigger for the deal type; before that, Admin uses whichever trigger you last deployed.
 - After deploy: the page should show **"✓ In Supabase (bond #N)"**. If not, press **Sync to Supabase**.
 
 Check: row in `rpos` has `network = eip155:84532`, `environment = testnet`, `contract_address` set, trigger and product fields filled.

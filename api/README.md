@@ -90,16 +90,17 @@ python3 server.py   # http://localhost:5001
 
 | Route | Does |
 |---|---|
-| `GET /bonds?type=natcat` | `list_bonds` |
-| `GET /bonds/<id>` | `get_bond` (404 for unknown or pre-Supabase ids) |
-| `POST /bonds` | `create_bond`, returns `{"dealId": "<id>"}` |
-| `POST /bonds/link` | `link_contract_address` |
-| `GET /bonds/status?network=&address=` | `find_by_address`, `{exists, bond}`: did this deployed bond land? |
-| `POST /bonds/reconcile` | `reconcile_bond`: idempotent link-or-create, the retry / manual Sync path for any deploy |
+| `GET /api/bonds?type=natcat` | `list_bonds` |
+| `GET /api/bonds/<id>` | `get_bond` (404 for unknown or pre-Supabase ids) |
+| `POST /api/bonds` | `create_bond`, returns `{"dealId": "<id>"}` |
+| `POST /api/bonds/link` | `link_contract_address` |
+| `GET /api/bonds/status?network=&address=` | `find_by_address`, `{exists, bond}`: did this deployed bond land? |
+| `POST /api/bonds/reconcile` | `reconcile_bond`: idempotent link-or-create, the retry / manual Sync path for any deploy |
 
-**The UI now talks to `ui/api/index.py`** (Vercel function, and `python3 ui/api/index.py`
-locally on :5001 behind the Vite proxy). `server.py` here is kept only for scripts like
-`DEAL001/scripts/e2e-bond-store.ts` and does **not** do the on-chain check below.
+**One copy of the API lives in `ui/api/`** (it's the Vercel function; project root is `ui/`).
+`api/bonds.py` and `api/server.py` are shims over it, so `python3 api/server.py` and
+`python3 ui/api/index.py` are the same app on :5001, routes under `/api` (the Vite proxy
+passes `/api/*` straight through).
 
 On-chain check (`ui/api/_onchain.py`): `link` and `reconcile` read the bond from the
 chain before writing. It must exist (contract code / an account owned by cat_bond with

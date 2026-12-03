@@ -4,7 +4,7 @@ import {
   useWallet, useBond, useTrigger, useTriggerHistory, useBondPosition,
   useBondActions, useTriggerActions, useCreateTrigger, useCreateBond,
   makeBondRef, resolveBondRef, isValidAddress, sameAddress, FAMILY, NETWORKS, defaultNetwork,
-  useNetworkIdentity,
+  useNetworkIdentity, useEvmNetwork,
 } from '../chains'
 import { TESTNET_USDC, RHODEX_COMPANY_WALLET } from '../constants/abis'
 import {
@@ -17,6 +17,7 @@ import { Accordion, AccordionSection } from '../components/build-bond/Accordion'
 import { GhostButton, FilledButton, Panel } from '../components/build-bond/primitives'
 import LiveBondsMap from '../components/build-bond/LiveBondsMap'
 import BondRecordStatus from '../components/BondRecordStatus'
+import MainnetNotice, { confirmMainnet } from '../components/MainnetNotice'
 import { createDealRecord, linkWithRetry } from '../lib/bondRecord'
 
 // Iteration 2 (sprint plan §3): "use the ghost design system already
@@ -147,6 +148,8 @@ function DeploySection() {
   const onSolana = family === FAMILY.SOLANA
   const solanaNetId = onSolana ? SOLANA_NET?.id : undefined
   const addrHint = onSolana ? 'base58 address' : '0x...'
+  const evmNet = useEvmNetwork()
+  const activeNet = onSolana ? SOLANA_NET : evmNet
   const { address, isConnected } = useWallet(family)
 
   const [form, setForm] = useState({
@@ -264,6 +267,7 @@ function DeploySection() {
   const bondMissing    = !!bondAddr && savedBond?.exists === false
 
   function handleDeployTrigger() {
+    if (!confirmMainnet(activeNet, `Deploy a ${form.dealType === '0' ? 'industry' : 'economic'}-loss trigger.`)) return
     if (!isValidAddress(form.companyWallet, family)) return alert('Enter a valid company wallet address')
     // dealType still selects which of the product's two metrics this
     // trigger reports on — it's just a valuePath snapshot now, not a
@@ -285,6 +289,7 @@ function DeploySection() {
   }
 
   async function handleDeployBond() {
+    if (!confirmMainnet(activeNet, `Deploy a ${form.coverage} USDC bond with sponsor ${form.sponsor || '(unset)'}.`)) return
     if (!triggerAddr) return alert('Deploy trigger first (Step 1)')
     if (!isValidAddress(triggerAddr, family)) return alert(`The saved trigger is not a ${onSolana ? 'Solana' : 'EVM'} address. Run Step 1 to deploy one.`)
     if (triggerMissing) return alert(`No trigger found at ${triggerAddr} on the connected network — it's probably from an earlier chain. Run Step 1 to deploy a fresh one.`)
@@ -354,9 +359,10 @@ function DeploySection() {
     }
   }
 
-  // Solana: the network's shared, already-reported-to trigger for this deal
-  // type (devnet.json). Using it beats deploying a fresh trigger per deal.
-  const canonicalTrigger = onSolana ? SOLANA_NET?.triggers?.[form.dealType === '0' ? 'industry' : 'economic'] : undefined
+  // The connected network's shared, already-reported-to trigger for this deal
+  // type (registry: devnet.json on Solana, BASE_*_TRIGGERS on EVM). Using it
+  // beats deploying a fresh trigger per deal.
+  const canonicalTrigger = activeNet?.triggers?.[form.dealType === '0' ? 'industry' : 'economic']
   function useCanonicalTrigger() {
     setTriggerAddr(canonicalTrigger)
     localStorage.setItem('catbond_trigger', canonicalTrigger)
@@ -374,6 +380,7 @@ function DeploySection() {
 
   return (
     <div>
+      <MainnetNotice net={activeNet} className="mb-3" />
       <div className="flex items-center gap-2 mb-4">
         <span className="text-xs text-[var(--wkb-ink-muted)] mr-1">Deploy on</span>
         {[[FAMILY.SOLANA, 'Solana'], [FAMILY.EVM, 'EVM']].map(([fam, name]) => (

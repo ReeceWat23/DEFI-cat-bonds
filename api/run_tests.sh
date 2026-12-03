@@ -14,4 +14,4 @@ set -uo pipefail
 
 cd "$(dirname "$0")"
 
-python3 -m pytest test_bonds.py test_natcat_store.py test_products.py test_monitor.py test_report_trigger.py -v
+python3 -m pytest test_bonds.py test_natcat_store.py test_products.py test_monitor.py test_report_trigger.py test_artifacts.py -v

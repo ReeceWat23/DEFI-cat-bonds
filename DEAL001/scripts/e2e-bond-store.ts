@@ -1,10 +1,10 @@
-// A Solana deal round-trips through the bond store (Supabase via api/server.py)
+// A Solana deal round-trips through the bond store (Supabase via ui/api/index.py)
 // exactly like Post deal does it: create the record → dealId → create the bond
 // on-chain with that dealId → link the bond address back → read it back.
 // The row stays behind with environment 'local' (server.py has no delete
 // route), so the usual local cleanup clears it.
 //
-// Needs `npm run localnet` and `python3 api/server.py` running. From DEAL001/:
+// Needs `npm run localnet` and `python3 api/server.py` running (serves ui/api/index.py). From DEAL001/:
 //   npx tsx scripts/e2e-bond-store.ts
 
 import fs from 'node:fs'
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const UI = path.join(here, '..', '..', 'ui')
 const LOCAL = path.join(here, '..', '.localnet')
-const API = process.env.BONDS_API ?? 'http://localhost:5001/bonds'
+const API = process.env.BONDS_API ?? 'http://localhost:5001/api/bonds'
 
 const kit = await import(path.join(UI, 'node_modules/@solana/kit/dist/index.node.mjs'))
 const core = await import(path.join(UI, 'src/chains/solana/core.js'))

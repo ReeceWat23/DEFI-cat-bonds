@@ -8,6 +8,7 @@ import { TRIGGER_TYPES } from '../../data/historicalLoss'
 import { parseUSDC, formatUSDC, daysToSeconds } from '../../lib/utils'
 import { createDealRecord, linkWithRetry } from '../../lib/bondRecord'
 import BondRecordStatus from '../BondRecordStatus'
+import MainnetNotice, { confirmMainnet } from '../MainnetNotice'
 
 // Fixed, hidden-from-the-sponsor deal mechanics — the workshop's whole point
 // is never showing a term sheet, so these don't get their own form fields.
@@ -150,7 +151,10 @@ export default function ReviewSection({ state, network }) {
     return <p className="text-sm text-[var(--wkb-ink-muted)]">Confirm a layer in Section 01 to review your deal.</p>
   }
 
+  const activeNet = onSolana ? SOLANA_NET : evmNet
+
   async function postDeal() {
+    if (!confirmMainnet(activeNet, `Post a ${formatUSDC(parseUSDC(String(layer.raise)))} ${triggerType?.label} deal.`)) return
     setRecordError(null)
     setCreatingBond(true)
     // No loss-history upload yet (rpos.loss_history_path is for a stored
@@ -342,6 +346,7 @@ export default function ReviewSection({ state, network }) {
         {bondPending && <p className="text-xs text-[var(--wkb-ink-muted)] mb-3">Confirm the deployment in your wallet…</p>}
         {bondConfirming && <p className="text-xs text-[var(--wkb-ink-muted)] mb-3">Deploying…</p>}
 
+        <MainnetNotice net={activeNet} className="mb-3" />
         <FilledButton disabled={!canPost} onClick={postDeal}>
           Post deal
         </FilledButton>

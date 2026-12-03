@@ -7,6 +7,13 @@
   row's dealId, trigger and environment come from the chain. 422 refused,
   502 chain unreachable. Local networks refused on Vercel.
 - `GET /api/bonds` lists deployed bonds only (unverified drafts stay hidden).
+- Mainnet guard: a red banner plus a confirm dialog before Post deal or Admin
+  deploys on any `mainnet` network (`components/MainnetNotice.jsx`).
+- Admin "Use canonical" now works on EVM too (registry triggers per chain).
+- One copy of the bond API: `api/bonds.py` and `api/server.py` are shims over
+  `ui/api/` (local server routes are now `/api/...`).
+- `api/check_artifacts.py` (+ `test_artifacts.py`, in `run_tests.sh`): fails if
+  `ui/src/artifacts/*.json` no longer matches a fresh `forge build`.
 - Client: 4xx is final, not retried or queued. Local dev runs
   `python3 ui/api/index.py`; the Vite proxy no longer rewrites the path.
 
