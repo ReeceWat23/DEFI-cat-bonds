@@ -15,8 +15,13 @@ Routes mirror the local dev server (api/server.py), under /api:
 No CORS headers: the page and the API share an origin on Vercel. Local dev
 goes through the Vite proxy (vite.config.js), also same-origin.
 
-NOTE: the write routes are unauthenticated, as they were locally. Before real
-traffic, add on-chain verification / rate limiting (see plans/launch-readiness).
+Write routes that attach a contract address (link, reconcile) read the bond
+from the chain first (_onchain.py): it must exist, be a RHODEX bond (our
+company wallet), and the row's dealId / trigger / environment come from the
+chain, not the request. POST /api/bonds (a draft, no address) is still open,
+but drafts never show in GET /api/bonds, which lists deployed bonds only.
+
+Run locally (the Vite dev proxy points here):  python3 ui/api/index.py
 """
 
 import os
@@ -27,6 +32,7 @@ from flask import Flask, jsonify, request
 
 sys.path.insert(0, os.path.dirname(__file__))
 import _bonds as bonds  # noqa: E402
+import _onchain as onchain  # noqa: E402
 
 app = Flask(__name__)
 P = "/api"
@@ -35,6 +41,16 @@ P = "/api"
 @app.errorhandler(EnvironmentError)
 def _missing_config(e):
     return jsonify({"error": str(e)}), 500
+
+
+@app.errorhandler(onchain.NotVerified)
+def _not_verified(e):
+    return jsonify({"error": f"on-chain check failed: {e}"}), 422
+
+
+@app.errorhandler(onchain.VerifyUnavailable)
+def _verify_unavailable(e):
+    return jsonify({"error": f"couldn't verify on-chain, nothing was saved: {e}"}), 502
 
 
 @app.errorhandler(requests.HTTPError)
@@ -49,6 +65,7 @@ def get_bonds():
             request.args.get("type", bonds.DEFAULT_TRIGGER_TYPE),
             environment=request.args.get("environment") or None,
             network=request.args.get("network") or None,
+            deployed_only=True,   # drafts are unverified, so never public
         ))
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
@@ -101,13 +118,17 @@ def link_bond():
     contract_address = body.get("contractAddress")
     if not deal_id.isdigit() or not contract_address:
         return jsonify({"error": "numeric dealId and contractAddress are required"}), 400
+    network = body.get("network") or ""
+    facts = onchain.verify_bond(network, contract_address)
+    if facts.deal_id != deal_id:
+        return jsonify({"error": f"on-chain check failed: that bond belongs to deal {facts.deal_id!r}, not {deal_id!r}"}), 422
     try:
         row = bonds.link_contract_address(
             deal_id, contract_address,
-            trigger_address=body.get("triggerAddress"),
+            trigger_address=facts.trigger,
             product_id=body.get("productId"),
             product_version=body.get("productVersion"),
-            network=body.get("network"),
+            network=network,
         )
     except bonds.BondNotFound:
         return jsonify({"error": "bond not found"}), 404
@@ -117,13 +138,18 @@ def link_bond():
 @app.post(f"{P}/bonds/reconcile")
 def reconcile_bond():
     body = request.get_json(force=True, silent=True) or {}
+    network, contract_address = body.get("network", ""), body.get("contractAddress", "")
+    facts = onchain.verify_bond(network, contract_address)
+    claimed = str(body.get("dealId") or "")
+    if claimed and claimed != facts.deal_id:
+        return jsonify({"error": f"on-chain check failed: that bond belongs to deal {facts.deal_id!r}, not {claimed!r}"}), 422
     try:
         result = bonds.reconcile_bond(
-            network=body.get("network", ""),
-            environment=body.get("environment", ""),
-            contract_address=body.get("contractAddress", ""),
-            deal_id=body.get("dealId"),
-            trigger_address=body.get("triggerAddress"),
+            network=network,
+            environment=facts.environment,
+            contract_address=contract_address,
+            deal_id=facts.deal_id,
+            trigger_address=facts.trigger,
             product_id=body.get("productId"),
             product_version=body.get("productVersion"),
             cedant=body.get("cedant", ""),
@@ -134,3 +160,7 @@ def reconcile_bond():
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify({"ok": True, **result})
+
+
+if __name__ == "__main__":
+    app.run(port=5001, debug=True)

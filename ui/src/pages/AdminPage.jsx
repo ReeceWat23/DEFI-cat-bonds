@@ -246,7 +246,7 @@ function DeploySection() {
         setDeployLink(link)
         setLinkNote('Linking to Supabase…')
         linkWithRetry(link).then(r => {
-          setLinkNote(r.ok ? '' : `Auto-link failed (${r.error}). Queued: use Sync below.`)
+          setLinkNote(r.ok ? '' : r.permanent ? `Supabase refused this bond: ${r.error}` : `Auto-link failed (${r.error}). Queued: use Sync below.`)
           setRecordKey(k => k + 1)
         })
       }
@@ -328,7 +328,7 @@ function DeploySection() {
         try {
           dealId = await createDealRecord({ cedant, description, maturity, value, trigger, network, environment })
         } catch (e) {
-          return alert(`Couldn't create the bond record, so nothing was deployed: ${e.message}\nIs api/server.py running?`)
+          return alert(`Couldn't create the bond record, so nothing was deployed: ${e.message}\nIs the bond API running (python3 ui/api/index.py)?`)
         }
       }
       pendingLink.current = { network, environment, dealId, trigger, cedant, description, maturity, value }

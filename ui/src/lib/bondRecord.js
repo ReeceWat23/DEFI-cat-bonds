@@ -11,7 +11,9 @@
 // row. Now it retries with backoff, and if it still fails the link goes into
 // a pending queue (localStorage) that `retryPending` / the Sync button drain.
 // Both go through the server's idempotent /bonds/reconcile, so a retry can
-// never create a second row. Server side: api/bonds.py reconcile_bond.
+// never create a second row. The server reads the bond from the chain before
+// writing (ui/api/_onchain.py) and answers 422 if it isn't a RHODEX bond;
+// that is final, so it isn't retried or queued.
 
 export const BONDS_API = '/api/bonds'
 const PENDING_KEY = 'rhodex_pending_bond_links'
@@ -23,7 +25,13 @@ async function post(path, body) {
     body: JSON.stringify(body),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `${path || '/bonds'} failed (${res.status})`)
+  if (!res.ok) {
+    const err = new Error(data.error || `${path || '/bonds'} failed (${res.status})`)
+    // 4xx = the server (or the chain) said no; retrying won't change that.
+    // 422 is the on-chain check refusing the bond (api/_onchain.py).
+    err.permanent = res.status >= 400 && res.status < 500
+    throw err
+  }
   return data
 }
 
@@ -102,6 +110,7 @@ export async function linkWithRetry(link, { attempts = 4, baseDelayMs = 1000 } =
       return { ok: true, ...result }
     } catch (e) {
       lastError = e
+      if (e.permanent) return { ok: false, permanent: true, error: e.message }   // don't queue a rejection
       if (i < attempts - 1) await sleep(baseDelayMs * 2 ** i)
     }
   }
@@ -113,7 +122,10 @@ export async function linkWithRetry(link, { attempts = 4, baseDelayMs = 1000 } =
 export async function retryPending() {
   let synced = 0, failed = 0
   for (const link of pendingLinks()) {
-    try { await reconcile(link); dequeue(link); synced++ } catch { failed++ }
+    try { await reconcile(link); dequeue(link); synced++ } catch (e) {
+      if (e.permanent) dequeue(link)   // the chain refused it; stop retrying
+      failed++
+    }
   }
   return { synced, failed }
 }

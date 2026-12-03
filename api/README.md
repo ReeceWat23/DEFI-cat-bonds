@@ -97,6 +97,18 @@ python3 server.py   # http://localhost:5001
 | `GET /bonds/status?network=&address=` | `find_by_address`, `{exists, bond}`: did this deployed bond land? |
 | `POST /bonds/reconcile` | `reconcile_bond`: idempotent link-or-create, the retry / manual Sync path for any deploy |
 
+**The UI now talks to `ui/api/index.py`** (Vercel function, and `python3 ui/api/index.py`
+locally on :5001 behind the Vite proxy). `server.py` here is kept only for scripts like
+`DEAL001/scripts/e2e-bond-store.ts` and does **not** do the on-chain check below.
+
+On-chain check (`ui/api/_onchain.py`): `link` and `reconcile` read the bond from the
+chain before writing. It must exist (contract code / an account owned by cat_bond with
+the Bond discriminator) and its company wallet must be RHODEX's; dealId, trigger and
+environment are taken from the chain. 422 = refused, 502 = couldn't reach the chain
+(nothing written). Drafts (`POST /bonds`) are still unauthenticated but `GET /api/bonds`
+lists deployed rows only. Server-side RPC overrides: `RPC_URL_BASE`, `RPC_URL_BASE_SEPOLIA`,
+`RPC_URL_SOLANA_DEVNET`, `RPC_URL_SOLANA_MAINNET` (+ `COMPANY_WALLET_*`), set in Vercel.
+
 Every deploy path should use `ui/src/lib/bondRecord.js` (draft row, deploy
 with its id, `linkWithRetry`). A failed link is queued in localStorage and
 `BondRecordStatus` shows a Sync button; both call `/bonds/reconcile`, which

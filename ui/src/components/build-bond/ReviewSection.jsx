@@ -334,7 +334,7 @@ export default function ReviewSection({ state, network }) {
         {recordError && (
           <p className="text-xs text-red-600 mb-3">
             Couldn't create the deal record ({recordError}) — make sure the local API server is
-            running (<code className="wkb-mono">python3 api/server.py</code>). Nothing was deployed.
+            running (<code className="wkb-mono">python3 ui/api/index.py</code>). Nothing was deployed.
           </p>
         )}
         {error && <p className="text-xs text-red-600 mb-3">{error.shortMessage || error.message}</p>}

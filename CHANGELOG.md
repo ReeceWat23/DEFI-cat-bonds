@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-02 — On-chain check before the bond API writes
+
+- `ui/api/_onchain.py`: `link` / `reconcile` verify the bond on its chain
+  (EVM getters, Solana Bond account) and that its company wallet is ours; the
+  row's dealId, trigger and environment come from the chain. 422 refused,
+  502 chain unreachable. Local networks refused on Vercel.
+- `GET /api/bonds` lists deployed bonds only (unverified drafts stay hidden).
+- Client: 4xx is final, not retried or queued. Local dev runs
+  `python3 ui/api/index.py`; the Vite proxy no longer rewrites the path.
+
 ## 2026-12-01 — Admin deploys on Solana; bond records can't silently go missing
 
 - **Admin Deploy section** has an EVM / Solana switch (Solana default). Company

@@ -300,9 +300,10 @@ def get_bond(bond_id) -> dict:
 
 
 def list_bonds(bond_type: str = DEFAULT_TRIGGER_TYPE, environment: str | None = None,
-               network: str | None = None) -> list[dict]:
+               network: str | None = None, deployed_only: bool = False) -> list[dict]:
     """Every bond with this trigger_type, newest first, optionally narrowed
-    to one environment and/or network."""
+    to one environment and/or network. `deployed_only` drops draft rows that
+    were never linked to a contract (what the public API lists)."""
     _check_environment(environment)
     params = {
         "trigger_type": f"eq.{bond_type}",
@@ -313,6 +314,8 @@ def list_bonds(bond_type: str = DEFAULT_TRIGGER_TYPE, environment: str | None = 
         params["environment"] = f"eq.{environment}"
     if network:
         params["network"] = f"eq.{network}"
+    if deployed_only:
+        params["contract_address"] = "not.is.null"
     return _request("GET", params=params)
 
 
