@@ -18,7 +18,7 @@ import { GhostButton, FilledButton, Panel } from '../components/build-bond/primi
 import LiveBondsMap from '../components/build-bond/LiveBondsMap'
 import BondRecordStatus from '../components/BondRecordStatus'
 import MainnetNotice, { confirmMainnet } from '../components/MainnetNotice'
-import { createDealRecord, linkWithRetry } from '../lib/bondRecord'
+import { createDealRecord, linkWithRetry, registerTrigger, refreshTrigger } from '../lib/bondRecord'
 
 // Iteration 2 (sprint plan §3): "use the ghost design system already
 // applied on the Build page... match its tokens, spacing and typography
@@ -220,8 +220,27 @@ function DeploySection() {
       const addr = createTrigger.createdAddress
       setTriggerAddr(addr)
       localStorage.setItem('catbond_trigger', addr)
+      if (!onSolana) saveTrigger(addr, 'deal')
     }
   }, [createTrigger.createdAddress])
+
+  // Save the trigger to Supabase (public.triggers). Automatic after a deploy
+  // ('deal' scope); "Save as canonical" re-saves it as the 'master' trigger
+  // for this deal type on the connected network.
+  const [triggerNote, setTriggerNote] = useState('')
+  async function saveTrigger(addr, scope) {
+    setTriggerNote('Saving trigger...')
+    try {
+      const { network } = await networkIdentity()
+      const row = await registerTrigger({
+        network, address: addr, scope,
+        dealType: form.dealType === '0' ? 'industry' : 'economic',
+      })
+      setTriggerNote(`Saved trigger #${row.id} (${row.scope}, ${row.product_id} v${row.product_version}, ${row.report_count} reports)`)
+    } catch (e) {
+      setTriggerNote(`Trigger not saved: ${e.message}`)
+    }
+  }
 
   // Bond creation
   const createBond = useCreateBond(family, solanaNetId)
@@ -333,7 +352,7 @@ function DeploySection() {
         try {
           dealId = await createDealRecord({ cedant, description, maturity, value, trigger, network, environment })
         } catch (e) {
-          return alert(`Couldn't create the bond record, so nothing was deployed: ${e.message}\nIs the bond API running (python3 ui/api/index.py)?`)
+          return alert(`Couldn't create the bond record, so nothing was deployed: ${e.message}${e.permanent ? '' : '\nIs the bond API running (python3 ui/api/index.py)?'}`)
         }
       }
       pendingLink.current = { network, environment, dealId, trigger, cedant, description, maturity, value }
@@ -551,7 +570,11 @@ function DeploySection() {
                 (saved from an earlier chain?). Deploy a fresh one.
               </div>
             )}
+            {triggerNote && <div className="text-xs text-[var(--wkb-ink-muted)] mt-1">{triggerNote}</div>}
           </div>
+          {!onSolana && triggerAddr && !triggerMissing && (
+            <GhostButton className="flex-shrink-0" onClick={() => saveTrigger(triggerAddr, 'master')}>Save as canonical</GhostButton>
+          )}
           {canonicalTrigger && triggerAddr !== canonicalTrigger && (
             <GhostButton className="flex-shrink-0" onClick={useCanonicalTrigger}>Use canonical</GhostButton>
           )}
@@ -731,9 +754,13 @@ function ManageSection() {
   const actions = useBondActions(validBond ? bondRef : null, bondUsdc)
   const { isWriting: isPending, isConfirming, isConfirmed, hash: txHash, error: writeError } = actions.tx
   const isBusy = isPending || isConfirming
+  const refreshTriggerRecord = useRefreshTriggerRecord(family)
 
   useEffect(() => {
-    if (isConfirmed) { refetchBond(); refetchTrigger(); refetchUsdc(); setReportLossB(''); setReportNote('') }
+    if (isConfirmed) {
+      refetchBond(); refetchTrigger(); refetchUsdc(); setReportLossB(''); setReportNote('')
+      refreshTriggerRecord(effectiveTriggerAddr)
+    }
   }, [isConfirmed])
 
   const statusNum = Number(bondStatus ?? 0)
@@ -1030,8 +1057,9 @@ function TriggerCard({ label, address, family = ADMIN_FAMILY, network }) {
   const isStale = secondsUntilStale !== undefined && secondsUntilStale <= 0
   const isOutdated = productVersion !== undefined && Number(productVersion) < NATCAT_LOSS_PRODUCT.version
 
+  const refreshTriggerRecord = useRefreshTriggerRecord(family)
   useEffect(() => {
-    if (isConfirmed) { refetch(); setReportLossB(''); setReportNote('') }
+    if (isConfirmed) { refetch(); setReportLossB(''); setReportNote(''); refreshTriggerRecord(address) }
   }, [isConfirmed])
 
   const testResult = testThreshold !== '' && !isNaN(parseFloat(testThreshold)) && hasReports
@@ -1160,6 +1188,21 @@ function TriggerStatusSection() {
       ))}
     </div>
   )
+}
+
+/** Refresh a trigger's Supabase row after a report lands (EVM only; a trigger
+ *  that was never saved is a no-op). Best effort: the sweep catches misses. */
+function useRefreshTriggerRecord(family) {
+  const networkIdentity = useNetworkIdentity(family)
+  return async (address) => {
+    if (family !== FAMILY.EVM || !isValidAddress(address, family)) return
+    try {
+      const { network } = await networkIdentity()
+      await refreshTrigger({ network, address })
+    } catch (e) {
+      console.warn('trigger refresh failed', e)
+    }
+  }
 }
 
 // ── Main Page ─────────────────────────────────────────────────────────────────

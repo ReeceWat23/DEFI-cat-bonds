@@ -11,6 +11,8 @@ Env (Vercel project settings, never in the repo):
 Routes mirror the local dev server (api/server.py), under /api:
   GET  /api/bonds            GET /api/bonds/<id>       POST /api/bonds
   POST /api/bonds/link       GET /api/bonds/status     POST /api/bonds/reconcile
+  GET  /api/triggers         POST /api/triggers   (register, read from the chain)
+  GET  /api/triggers/canonical?network=           POST /api/triggers/refresh
 
 No CORS headers: the page and the API share an origin on Vercel. Local dev
 goes through the Vite proxy (vite.config.js), also same-origin.
@@ -33,6 +35,7 @@ from flask import Flask, jsonify, request
 sys.path.insert(0, os.path.dirname(__file__))
 import _bonds as bonds  # noqa: E402
 import _onchain as onchain  # noqa: E402
+import _triggers as triggers  # noqa: E402
 
 app = Flask(__name__)
 P = "/api"
@@ -105,7 +108,10 @@ def create_bond():
             network=body.get("network", ""),
             environment=body.get("environment", ""),
         )
+        triggers.check_for_new_bond(payload["network"], payload["trigger_address"])
         row = bonds.create_bond(payload)
+    except triggers.TriggerNotReady as e:
+        return jsonify({"error": str(e)}), 422
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify({"dealId": str(row["id"])})
@@ -160,6 +166,66 @@ def reconcile_bond():
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify({"ok": True, **result})
+
+
+@app.get(f"{P}/triggers")
+def get_triggers():
+    a = request.args
+    try:
+        rows = triggers.list_triggers(
+            network=a.get("network") or None, environment=a.get("environment") or None,
+            deal_type=a.get("dealType") or None, scope=a.get("scope") or None,
+            status=a.get("status") or None,
+        )
+        return jsonify([triggers.with_readiness(r) for r in rows])
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.post(f"{P}/triggers")
+def register_trigger():
+    """Save a deployed trigger. Everything but dealType / scope is read from the
+    chain, and only triggers our company wallet reports to are accepted.
+    Calling it again for the same trigger refreshes its report figures."""
+    body = request.get_json(force=True, silent=True) or {}
+    network, address = body.get("network", ""), body.get("address", "")
+    facts = onchain.verify_trigger(network, address)
+    try:
+        row = triggers.upsert_trigger(triggers.row_from_facts(
+            facts, deal_type=body.get("dealType") or None, scope=body.get("scope") or None))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except requests.HTTPError as e:
+        # the one-live-master-per-deal-type index
+        if e.response is not None and e.response.status_code == 409:
+            return jsonify({"error": "this network already has a canonical trigger for that deal type; retire it first"}), 409
+        raise
+    return jsonify({"ok": True, "trigger": triggers.with_readiness(row)})
+
+
+@app.get(f"{P}/triggers/canonical")
+def get_canonical_triggers():
+    """What Build a Bond posts against: {economic: row|null, industry: row|null},
+    each row carrying `ready` / `not_ready_reason` computed right now."""
+    try:
+        return jsonify(triggers.canonical_triggers(request.args.get("network", "")))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.post(f"{P}/triggers/refresh")
+def refresh_trigger():
+    """Re-read one saved trigger from the chain (e.g. right after a report is
+    posted). Open like the other routes: it can only write what the chain says."""
+    body = request.get_json(force=True, silent=True) or {}
+    network, address = body.get("network", ""), body.get("address", "")
+    if not network or not address:
+        return jsonify({"error": "network and address are required"}), 400
+    try:
+        row = triggers.refresh_trigger(network, address)
+    except triggers.TriggerNotFound as e:
+        return jsonify({"error": str(e)}), 404
+    return jsonify({"ok": True, "trigger": triggers.with_readiness(row)})
 
 
 if __name__ == "__main__":

@@ -107,6 +107,21 @@ def poll_all_active_products(db_path: str | None = None) -> list[dict]:
     return [poll_product(p, db_path=db_path) for p in registry.list_products(status="active")]
 
 
+def refresh_saved_triggers() -> list[dict] | dict:
+    """After polling, re-read every saved trigger (Supabase public.triggers)
+    from the chain so its status / last report stay current. Uses the bond
+    API's own module (ui/api/_triggers.py), so it needs the same SUPABASE_*
+    and RPC_URL_* env. Returns the sweep results, or {"skipped": why}."""
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "ui", "api"))
+    try:
+        import _triggers
+        return _triggers.refresh_all()
+    except EnvironmentError as e:
+        return {"skipped": str(e)}
+
+
 if __name__ == "__main__":
     import json
-    print(json.dumps(poll_due_products(), indent=2))
+    print(json.dumps({"polled": poll_due_products(), "triggers": refresh_saved_triggers()}, indent=2))

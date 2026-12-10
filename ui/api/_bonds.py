@@ -47,6 +47,12 @@ ENVIRONMENTS = ("local", "testnet", "mainnet")
 
 DEFAULT_TRIGGER_TYPE = "natcat"
 
+# Bond reads embed the bond's trigger row (public.triggers, via the
+# rpos.trigger_id foreign key) as `trigger`: one request, and null when the
+# trigger was never saved. trigger_id itself is filled by the database
+# (migration 20261210010000_triggers_freshness.sql), never by this module.
+BOND_SELECT = "*,trigger:triggers(*)"
+
 # Columns a caller may write. id / created_at / updated_at are DB-managed.
 WRITABLE_COLUMNS = (
     "cedant", "description", "maturity", "value", "status_triggered",
@@ -87,12 +93,15 @@ def _headers(key: str, *, return_rows: bool = False) -> dict:
 
 
 def _request(method: str, *, params: dict | None = None, body: dict | None = None,
-             return_rows: bool = False) -> list[dict]:
+             return_rows: bool = False, table: str = TABLE, prefer: str | None = None) -> list[dict]:
     url, key = _config()
+    headers = _headers(key, return_rows=return_rows)
+    if prefer:
+        headers["Prefer"] = ",".join(filter(None, [headers.get("Prefer"), prefer]))
     resp = requests.request(
         method,
-        f"{url}/rest/v1/{TABLE}",
-        headers=_headers(key, return_rows=return_rows),
+        f"{url}/rest/v1/{table}",
+        headers=headers,
         params=params,
         json=body,
         timeout=10,
@@ -205,7 +214,7 @@ def find_by_address(network: str, contract_address: str) -> dict | None:
     if not network or not contract_address:
         raise ValueError("network and contract_address are required")
     rows = _request("GET", params={
-        "network": f"eq.{network}", "contract_address": f"eq.{contract_address}", "select": "*",
+        "network": f"eq.{network}", "contract_address": f"eq.{contract_address}", "select": BOND_SELECT,
     })
     return rows[0] if rows else None
 
@@ -295,7 +304,7 @@ def update_bond_status(bond_id, status_code: int) -> dict:
 
 def get_bond(bond_id) -> dict:
     """Read one bond row by id. Raises BondNotFound if it doesn't exist."""
-    rows = _request("GET", params={"id": f"eq.{int(bond_id)}", "select": "*"})
+    rows = _request("GET", params={"id": f"eq.{int(bond_id)}", "select": BOND_SELECT})
     return _single(rows, bond_id)
 
 
@@ -307,7 +316,7 @@ def list_bonds(bond_type: str = DEFAULT_TRIGGER_TYPE, environment: str | None = 
     _check_environment(environment)
     params = {
         "trigger_type": f"eq.{bond_type}",
-        "select": "*",
+        "select": BOND_SELECT,
         "order": "created_at.desc",
     }
     if environment:

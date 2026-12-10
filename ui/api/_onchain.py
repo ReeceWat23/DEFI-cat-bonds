@@ -230,3 +230,97 @@ def verify_bond(network: str, contract_address: str) -> BondFacts:
         raise NotVerified("that bond's company wallet isn't RHODEX's, so it can't be listed")
     return BondFacts(network=network, environment=cfg["environment"], deal_id=deal_id,
                      trigger=trigger, company_wallet=company)
+
+
+# ── triggers ─────────────────────────────────────────────────────────────────
+# TriggerBase getters (DEAL 000/src/catbond/TriggerBase.sol), cast sig "<name>()"
+SEL_PRODUCT_CONFIG = "0x5c02a057"
+SEL_OWNER          = "0x8da5cb5b"
+SEL_REPORTER       = "0x010ec441"
+SEL_REPORT_COUNT   = "0x185c6f84"
+SEL_LATEST_REPORT  = "0x6af6eeed"
+
+
+@dataclass
+class TriggerFacts:
+    network: str
+    address: str
+    environment: str
+    owner: str
+    reporter: str
+    product_id: str
+    product_version: int
+    value_path: str
+    units: str
+    max_report_age: int
+    endpoint_hash: str
+    report_count: int
+    last_value: int | None
+    last_report_at: int | None   # unix seconds
+
+
+def _word(raw: bytes, i: int) -> int:
+    return int.from_bytes(raw[32 * i: 32 * (i + 1)], "big")
+
+
+def _string_at(raw: bytes, offset: int) -> str:
+    length = int.from_bytes(raw[offset:offset + 32], "big")
+    if offset + 32 + length > len(raw):
+        raise NotVerified("contract didn't answer like a RHODEX trigger")
+    return raw[offset + 32: offset + 32 + length].decode("utf-8", errors="replace")
+
+
+def parse_product_config(h: str) -> dict:
+    """productConfig() -> (string productId, uint256 version, string valuePath,
+    string units, uint256 maxReportAge, bytes32 endpointHash)."""
+    raw = _hex_bytes(h)
+    if len(raw) < 32 * 6:
+        raise NotVerified("contract didn't answer like a RHODEX trigger")
+    return {
+        "product_id": _string_at(raw, _word(raw, 0)),
+        "product_version": _word(raw, 1),
+        "value_path": _string_at(raw, _word(raw, 2)),
+        "units": _string_at(raw, _word(raw, 3)),
+        "max_report_age": _word(raw, 4),
+        "endpoint_hash": "0x" + raw[160:192].hex(),
+    }
+
+
+def verify_trigger(network: str, address: str) -> TriggerFacts:
+    """Read a trigger from the chain. Only RHODEX triggers pass: it must answer
+    TriggerBase's getters and report through our company wallet (that wallet
+    is what keeps it fresh). EVM only for now; Solana triggers come with the
+    Solana launch. Raises NotVerified or VerifyUnavailable."""
+    if not network or not address:
+        raise NotVerified("network and address are required")
+    cfg = _network(network)
+    if cfg["family"] != "evm":
+        raise NotVerified("only EVM triggers can be registered for now")
+    if not (address.startswith("0x") and len(address) == 42):
+        raise NotVerified("not an EVM address")
+    code = _rpc(cfg["rpc"], "eth_getCode", [address, "latest"])
+    if not code or code in ("0x", "0x0"):
+        raise NotVerified("no contract at that address on this network")
+
+    def call(sel):
+        try:
+            out = _rpc(cfg["rpc"], "eth_call", [{"to": address, "data": sel}, "latest"])
+        except VerifyUnavailable as e:
+            if "revert" in str(e).lower():
+                raise NotVerified("contract didn't answer like a RHODEX trigger") from e
+            raise
+        if not out or out == "0x":
+            raise NotVerified("contract didn't answer like a RHODEX trigger")
+        return out
+
+    product = parse_product_config(call(SEL_PRODUCT_CONFIG))
+    owner, reporter = _abi_address(call(SEL_OWNER)), _abi_address(call(SEL_REPORTER))
+    if cfg["company"] and reporter.lower() != cfg["company"].lower():
+        raise NotVerified("that trigger's reporter isn't the RHODEX company wallet, so we can't keep it fresh")
+    count = int(call(SEL_REPORT_COUNT), 16)
+    last_value = last_at = None
+    if count:
+        report = _hex_bytes(call(SEL_LATEST_REPORT))   # (value, reportedAt, reporter, monitorRef)
+        last_value, last_at = _word(report, 0), _word(report, 1)
+    return TriggerFacts(network=network, address=address, environment=cfg["environment"], owner=owner, reporter=reporter,
+                        report_count=count, last_value=last_value, last_report_at=last_at, **product)

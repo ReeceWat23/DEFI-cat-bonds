@@ -7,6 +7,7 @@ import { REGIONS } from '../../data/regionTaxonomy'
 import { TRIGGER_TYPES } from '../../data/historicalLoss'
 import { parseUSDC, formatUSDC, daysToSeconds } from '../../lib/utils'
 import { createDealRecord, linkWithRetry } from '../../lib/bondRecord'
+import { useCanonicalTriggers } from '../../lib/useCanonicalTriggers'
 import BondRecordStatus from '../BondRecordStatus'
 import MainnetNotice, { confirmMainnet } from '../MainnetNotice'
 
@@ -73,14 +74,26 @@ export default function ReviewSection({ state, network }) {
   // already made in Section 01: with exactly two public deal types, there's
   // no need for a registry enumerating every trigger ever deployed — one
   // canonical, already-reported-to trigger per type, shared by every public
-  // bond of that type, is the whole feature. See constants/abis.js.
+  // bond of that type, is the whole feature.
+  //
+  // Where that trigger comes from: on real EVM networks (Base, Base Sepolia)
+  // the saved canonical ('master') trigger in Supabase, which also says
+  // whether it's ready (reported to, and not stale). Local chains and Solana
+  // still use the hardcoded registry (constants/abis.js, devnet.json).
   const [family, setFamily] = useState(DEFAULT_FAMILY)
   const onSolana = family === FAMILY.SOLANA
   // EVM: triggers, company wallet and mint come from the registry entry of
   // whichever chain the wallet is on (Base, Base Sepolia, anvil…).
   const evmNet = useEvmNetwork()
+  const fromApi = !onSolana && !!evmNet && evmNet.environment !== 'local'
+  const saved = useCanonicalTriggers(fromApi ? evmNet.id : null)
+  const savedRow = fromApi && triggerType ? saved.rows?.[triggerType.id] ?? null : null
   const canonical = (onSolana ? SOLANA_NET?.triggers : evmNet?.triggers) ?? {}
-  const triggerAddr = triggerType ? canonical[triggerType.id] ?? null : null
+  const triggerAddr = fromApi
+    ? savedRow?.address ?? null
+    : triggerType ? canonical[triggerType.id] ?? null : null
+  // Saved but not usable right now (never reported to, or its report is stale).
+  const triggerNotReady = fromApi && savedRow && !savedRow.ready ? savedRow.not_ready_reason : null
   const companyWallet = onSolana ? SOLANA_NET?.companyWallet : evmNet?.companyWallet
   const solanaNetId = onSolana ? SOLANA_NET?.id : undefined
   const { address, isConnected } = useWallet(family)
@@ -207,7 +220,7 @@ export default function ReviewSection({ state, network }) {
   const currencyLabel = network === 'mainnet' ? 'USDC' : 'RDX'
   const listingFee = Math.round(layer.raise * 0.0005)
   const isBusy = bondPending || bondConfirming || creatingBond
-  const canPost = isConnected && isValidAddress(usdcAddr, family) && !!triggerAddr && triggerReady && !!companyWallet && !isBusy && !bondAddr
+  const canPost = isConnected && isValidAddress(usdcAddr, family) && !!triggerAddr && triggerReady && !triggerNotReady && !!companyWallet && !isBusy && !bondAddr
   const error = bondError
 
   if (bondAddr) {
@@ -323,8 +336,21 @@ export default function ReviewSection({ state, network }) {
         {usdcAddr && !isValidAddress(usdcAddr, family) && (
           <p className="text-xs text-red-600 mb-3">That doesn't look like a valid address.</p>
         )}
-        {!triggerAddr && (
-          <p className="text-xs text-red-600 mb-3">No canonical trigger configured for this deal type yet.</p>
+        {!triggerAddr && fromApi && saved.loading && (
+          <p className="text-xs text-[var(--wkb-ink-muted)] mb-3">Checking the {triggerType?.label.toLowerCase()} trigger on {evmNet.label}…</p>
+        )}
+        {!triggerAddr && fromApi && saved.error && (
+          <p className="text-xs text-red-600 mb-3">Couldn't load canonical triggers ({saved.error}). Nothing can be posted until it loads.</p>
+        )}
+        {!triggerAddr && !(fromApi && (saved.loading || saved.error)) && (
+          <p className="text-xs text-red-600 mb-3">
+            No canonical {triggerType?.label.toLowerCase()} trigger {fromApi ? `is live on ${evmNet.label}` : 'configured for this deal type'} yet.
+          </p>
+        )}
+        {triggerAddr && triggerNotReady && (
+          <p className="text-xs text-red-600 mb-3">
+            The {triggerType?.label.toLowerCase()} trigger on {evmNet.label} isn't ready: {triggerNotReady}.
+          </p>
         )}
         {triggerMissing && (
           <p className="text-xs text-red-600 mb-3">
@@ -337,8 +363,7 @@ export default function ReviewSection({ state, network }) {
         )}
         {recordError && (
           <p className="text-xs text-red-600 mb-3">
-            Couldn't create the deal record ({recordError}) — make sure the local API server is
-            running (<code className="wkb-mono">python3 ui/api/index.py</code>). Nothing was deployed.
+            Couldn't create the deal record: {recordError}. Nothing was deployed.
           </p>
         )}
         {error && <p className="text-xs text-red-600 mb-3">{error.shortMessage || error.message}</p>}

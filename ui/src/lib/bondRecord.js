@@ -129,3 +129,58 @@ export async function retryPending() {
   }
   return { synced, failed }
 }
+
+// ── Triggers ─────────────────────────────────────────────────────────────────
+// A deployed trigger is saved to Supabase (public.triggers) the same way: the
+// server reads it from the chain (product snapshot, reporter, latest report)
+// and only accepts triggers our company wallet reports to. Idempotent, so
+// calling it again refreshes the row; passing scope 'master' marks it as the
+// canonical trigger for its deal type on that network. EVM only for now.
+
+export const TRIGGERS_API = '/api/triggers'
+
+/** Save a trigger row. `{ network, address, dealType, scope }` -> the row (with `ready`). */
+export async function registerTrigger({ network, address, dealType, scope = 'deal' }) {
+  const res = await fetch(TRIGGERS_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ network, address, dealType, scope }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || `saving the trigger failed (${res.status})`)
+  return data.trigger
+}
+
+/** Saved triggers, filtered by any of { network, environment, dealType, scope, status }. */
+export async function listTriggers(filters = {}) {
+  const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v))
+  const res = await fetch(`${TRIGGERS_API}?${q}`)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || `listing triggers failed (${res.status})`)
+  return data
+}
+
+/**
+ * Re-read a saved trigger from the chain (status, latest report). Call after
+ * posting a report. Resolves to the row, or null if the trigger was never
+ * saved (nothing to refresh). Other failures throw.
+ */
+export async function refreshTrigger({ network, address }) {
+  const res = await fetch(`${TRIGGERS_API}/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ network, address }),
+  })
+  if (res.status === 404) return null
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || `refreshing the trigger failed (${res.status})`)
+  return data.trigger
+}
+
+/** `{ economic: row|null, industry: row|null }` for one network; rows carry `ready` / `not_ready_reason`. */
+export async function getCanonicalTriggers(network) {
+  const res = await fetch(`${TRIGGERS_API}/canonical?${new URLSearchParams({ network })}`)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || `loading canonical triggers failed (${res.status})`)
+  return data
+}
