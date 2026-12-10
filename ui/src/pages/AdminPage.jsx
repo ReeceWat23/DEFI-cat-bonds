@@ -17,6 +17,7 @@ import { Accordion, AccordionSection } from '../components/build-bond/Accordion'
 import { GhostButton, FilledButton, Panel } from '../components/build-bond/primitives'
 import LiveBondsMap from '../components/build-bond/LiveBondsMap'
 import BondRecordStatus from '../components/BondRecordStatus'
+import TriggerDirectory from '../components/TriggerDirectory'
 import MainnetNotice, { confirmMainnet } from '../components/MainnetNotice'
 import { createDealRecord, linkWithRetry, registerTrigger, refreshTrigger } from '../lib/bondRecord'
 
@@ -1092,7 +1093,6 @@ function TriggerCard({ label, address, family = ADMIN_FAMILY, network }) {
         ) : (
           <div>No reports posted to this trigger yet.</div>
         )}
-        <div>Linked bonds: <span className="text-[var(--wkb-ink-muted)]">needs a live bonds directory — not wired up yet</span></div>
       </div>
 
       {expanded && (
@@ -1167,26 +1167,31 @@ function TriggerCard({ label, address, family = ADMIN_FAMILY, network }) {
   )
 }
 
-/** Canonical triggers for every network that has them (chains/registry.js). */
+/** Every saved trigger (Supabase), searchable. Opening one shows its on-chain
+ *  detail and Post Report, which needs the wallet on that trigger's network. */
 function TriggerStatusSection() {
-  const networks = NETWORKS.filter(n => n.triggers?.economic || n.triggers?.industry)
+  const walletNet = useEvmNetwork()
   return (
-    <div className="space-y-6">
-      {networks.map(n => (
-        <div key={n.id} className="space-y-4">
-          <div className="text-xs font-semibold text-[var(--wkb-ink-muted)] uppercase tracking-wide">{n.label}</div>
-          {['economic', 'industry'].filter(k => n.triggers[k]).map(k => (
-            <TriggerCard
-              key={k}
-              label={TRIGGER_TYPES[k].label}
-              address={n.triggers[k]}
-              family={n.family}
-              network={n.family === FAMILY.SOLANA ? n.id : undefined}
-            />
-          ))}
-        </div>
-      ))}
-    </div>
+    <TriggerDirectory
+      renderDetail={row => {
+        // local rows are 'eip155:31337:<run id>'; the registry id has no suffix
+        const net = NETWORKS.find(n => row.network === n.id || row.network.startsWith(`${n.id}:`))
+        if (!walletNet || walletNet.id !== net?.id) {
+          return (
+            <p className="text-xs text-[var(--wkb-ink-muted)]">
+              Switch your wallet to {net?.label ?? row.network} to see report history and post a report.
+            </p>
+          )
+        }
+        return (
+          <TriggerCard
+            label={TRIGGER_TYPES[row.deal_type]?.label ?? 'Trigger'}
+            address={row.address}
+            family={FAMILY.EVM}
+          />
+        )
+      }}
+    />
   )
 }
 

@@ -90,7 +90,11 @@ def readiness(row: dict, now: int | None = None) -> tuple[bool, str | None]:
 
 def with_readiness(row: dict, now: int | None = None) -> dict:
     ready, reason = readiness(row, now)
-    return {**row, "ready": ready, "not_ready_reason": reason}
+    status = row.get("status")
+    if status != "retired":   # as of now, not as of the last sweep
+        status = chain_status(row.get("report_count") or 0, _ts(row.get("last_report_at")),
+                              int(row["max_report_age"]), now)
+    return {**row, "status": status, "ready": ready, "not_ready_reason": reason}
 
 
 # ── rows ─────────────────────────────────────────────────────────────────────
@@ -161,12 +165,19 @@ def list_triggers(network: str | None = None, environment: str | None = None,
         raise ValueError(f"status must be one of {STATUSES}, got {status!r}")
     if scope is not None and scope not in SCOPES:
         raise ValueError(f"scope must be one of {SCOPES}, got {scope!r}")
-    params = {"select": "*", "order": "created_at.desc"}
+    # bonds(count) comes through the rpos.trigger_id foreign key; drafts that
+    # never got a contract address aren't bonds, so they're not counted.
+    params = {"select": "*,bonds:rpos(count)", "bonds.contract_address": "not.is.null",
+              "order": "created_at.desc"}
     for col, val in (("network", network), ("environment", environment),
                      ("deal_type", deal_type), ("scope", scope), ("status", status)):
         if val:
             params[col] = f"eq.{val}"
-    return bonds._request("GET", table=TABLE, params=params)
+    rows = bonds._request("GET", table=TABLE, params=params)
+    for row in rows:
+        counted = row.pop("bonds", None)
+        row["bond_count"] = counted[0]["count"] if counted else 0
+    return rows
 
 
 def canonical_triggers(network: str, now: int | None = None) -> dict:
