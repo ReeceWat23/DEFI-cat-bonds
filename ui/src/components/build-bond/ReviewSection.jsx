@@ -36,9 +36,8 @@ function guessSellerName(website) {
 // triggers, company wallet and collateral mint (chains/registry.js).
 const SOLANA_NET = defaultNetwork(FAMILY.SOLANA)
 
-// Default chain for Post deal (plan §7.6): Solana whenever a Solana network
-// is configured.
-const DEFAULT_FAMILY = SOLANA_NET ? FAMILY.SOLANA : FAMILY.EVM
+// Default chain for Post deal: EVM, since we launch on Base first.
+const DEFAULT_FAMILY = FAMILY.EVM
 
 function estimateMaturityDate() {
   const days = SUBSCRIPTION_DAYS + TERM_DAYS

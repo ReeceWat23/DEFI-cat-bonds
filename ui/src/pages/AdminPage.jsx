@@ -19,7 +19,7 @@ import LiveBondsMap from '../components/build-bond/LiveBondsMap'
 import BondRecordStatus from '../components/BondRecordStatus'
 import TriggerDirectory from '../components/TriggerDirectory'
 import MainnetNotice, { confirmMainnet } from '../components/MainnetNotice'
-import { createDealRecord, linkWithRetry, registerTrigger, refreshTrigger } from '../lib/bondRecord'
+import { createDealRecord, linkWithRetry, registerTrigger, refreshTrigger, listTriggers } from '../lib/bondRecord'
 
 // Iteration 2 (sprint plan §3): "use the ghost design system already
 // applied on the Build page... match its tokens, spacing and typography
@@ -379,10 +379,41 @@ function DeploySection() {
     }
   }
 
-  // The connected network's shared, already-reported-to trigger for this deal
-  // type (registry: devnet.json on Solana, BASE_*_TRIGGERS on EVM). Using it
-  // beats deploying a fresh trigger per deal.
-  const canonicalTrigger = activeNet?.triggers?.[form.dealType === '0' ? 'industry' : 'economic']
+  // Saved triggers on the connected network (Supabase), canonical ones first.
+  // Reloads after a save (triggerNote changes). Solana triggers aren't saved yet.
+  const [savedTriggers, setSavedTriggers] = useState([])
+  useEffect(() => {
+    let live = true
+    const id = onSolana ? null : activeNet?.id
+    if (!id) { setSavedTriggers([]); return }
+    listTriggers()
+      .then(rows => {
+        if (!live) return
+        setSavedTriggers(rows
+          .filter(r => r.status !== 'retired' && (r.network === id || r.network.startsWith(`${id}:`)))
+          .sort((a, b) => (b.scope === 'master') - (a.scope === 'master')))
+      })
+      .catch(() => { if (live) setSavedTriggers([]) })
+    return () => { live = false }
+  }, [onSolana, activeNet?.id, triggerNote])
+
+  function pickSavedTrigger(addr) {
+    const row = savedTriggers.find(r => r.address === addr)
+    if (!row) return
+    setTriggerAddr(row.address)
+    localStorage.setItem('catbond_trigger', row.address)
+    setTriggerNote('')
+    // Keep the deal type matching the trigger that was picked.
+    if (row.deal_type) setForm(f => ({ ...f, dealType: row.deal_type === 'industry' ? '0' : '1' }))
+  }
+
+  // The network's shared trigger for this deal type: the saved canonical one,
+  // else the hardcoded registry entry (local chains, Solana). Using it beats
+  // deploying a fresh trigger per deal.
+  const dealTypeKey = form.dealType === '0' ? 'industry' : 'economic'
+  const canonicalTrigger =
+    savedTriggers.find(r => r.scope === 'master' && r.deal_type === dealTypeKey)?.address
+    ?? activeNet?.triggers?.[dealTypeKey]
   function useCanonicalTrigger() {
     setTriggerAddr(canonicalTrigger)
     localStorage.setItem('catbond_trigger', canonicalTrigger)
@@ -572,6 +603,21 @@ function DeploySection() {
               </div>
             )}
             {triggerNote && <div className="text-xs text-[var(--wkb-ink-muted)] mt-1">{triggerNote}</div>}
+            {savedTriggers.length > 0 && (
+              <select
+                aria-label="Use a saved trigger"
+                value={savedTriggers.find(r => sameAddress(r.address, triggerAddr, family))?.address ?? ''}
+                onChange={e => pickSavedTrigger(e.target.value)}
+                className="mt-2 w-full border border-[var(--wkb-hairline)] bg-transparent px-2 py-1.5 text-xs text-[var(--wkb-ink)]"
+              >
+                <option value="">Use a saved trigger…</option>
+                {savedTriggers.map(r => (
+                  <option key={r.id} value={r.address}>
+                    {r.deal_type ?? 'trigger'}{r.scope === 'master' ? ' · canonical' : ''} · {r.status} · {r.address.slice(0, 6)}…{r.address.slice(-4)}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           {!onSolana && triggerAddr && !triggerMissing && (
             <GhostButton className="flex-shrink-0" onClick={() => saveTrigger(triggerAddr, 'master')}>Save as canonical</GhostButton>
