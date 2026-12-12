@@ -23,14 +23,14 @@ def addr_word(a):
     return "0x" + "0" * 24 + a[2:].lower()
 
 
-def fake_chain(reporter=COMPANY, count=2, value=5_000_000_000, at=1_765_000_000):
+def fake_chain(owner=COMPANY, reporter=COMPANY, count=2, value=5_000_000_000, at=1_765_000_000):
     def rpc(url, method, params):
         if method == "eth_getCode":
             return "0x6080"
         sel = params[0]["data"]
         return {
             onchain.SEL_PRODUCT_CONFIG: PRODUCT_CONFIG,
-            onchain.SEL_OWNER: addr_word(OTHER),
+            onchain.SEL_OWNER: addr_word(owner),
             onchain.SEL_REPORTER: addr_word(reporter),
             onchain.SEL_REPORT_COUNT: "0x" + word(count),
             onchain.SEL_LATEST_REPORT: "0x" + word(value) + word(at) + word(0) + word(0),
@@ -47,7 +47,7 @@ def test_parse_product_config():
 def test_verify_trigger_reads_chain(monkeypatch):
     monkeypatch.setattr(onchain, "_rpc", fake_chain())
     f = onchain.verify_trigger("eip155:84532", ADDR)
-    assert f.environment == "testnet" and f.reporter == COMPANY.lower() and f.owner == OTHER
+    assert f.environment == "testnet" and f.reporter == COMPANY.lower() and f.owner == COMPANY.lower()
     assert (f.report_count, f.last_value, f.last_report_at) == (2, 5_000_000_000, 1_765_000_000)
 
 
@@ -82,8 +82,11 @@ def test_refresh_row_leaves_deal_type_and_scope_alone(monkeypatch):
 
 
 @pytest.fixture
-def client():
-    return index.app.test_client()
+def client(monkeypatch):
+    monkeypatch.setenv("ADMIN_API_KEY", "test-key")
+    c = index.app.test_client()
+    c.environ_base["HTTP_X_ADMIN_KEY"] = "test-key"
+    return c
 
 
 def test_register_route_writes_chain_facts(client, monkeypatch):
@@ -284,3 +287,27 @@ def test_create_bond_refused_writes_nothing(client, monkeypatch):
     monkeypatch.setattr(index.bonds, "create_bond", lambda p: pytest.fail("must not write"))
     r = client.post("/api/bonds", json={"network": "eip155:8453", "environment": "mainnet", "triggerAddress": ADDR})
     assert r.status_code == 422 and "isn't saved" in r.get_json()["error"]
+
+
+# ── who may save a trigger ───────────────────────────────────────────────────
+
+def test_verify_trigger_rejects_foreign_owner(monkeypatch):
+    monkeypatch.setattr(onchain, "_rpc", fake_chain(owner=OTHER))
+    with pytest.raises(onchain.NotVerified, match="owned"):
+        onchain.verify_trigger("eip155:84532", ADDR)
+
+
+@pytest.mark.parametrize("header", [None, "", "wrong"])
+def test_register_without_the_admin_key_is_401(client, monkeypatch, header):
+    monkeypatch.setattr(triggers, "upsert_trigger", lambda row: pytest.fail("must not write"))
+    client.environ_base.pop("HTTP_X_ADMIN_KEY")
+    headers = {} if header is None else {"X-Admin-Key": header}
+    r = client.post("/api/triggers", json={"network": "eip155:84532", "address": ADDR}, headers=headers)
+    assert r.status_code == 401
+
+
+def test_register_is_off_when_no_key_is_configured(client, monkeypatch):
+    monkeypatch.delenv("ADMIN_API_KEY")
+    monkeypatch.setattr(triggers, "upsert_trigger", lambda row: pytest.fail("must not write"))
+    r = client.post("/api/triggers", json={"network": "eip155:84532", "address": ADDR})
+    assert r.status_code == 503

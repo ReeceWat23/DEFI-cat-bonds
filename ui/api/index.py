@@ -7,6 +7,11 @@ request is rewritten to this one Flask app (ui/vercel.json).
 
 Env (Vercel project settings, never in the repo):
     SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY)
+    ADMIN_API_KEY   required to save a trigger (sent as the X-Admin-Key header).
+                    Unset means saving is switched off, not open.
+    BOND_CREATE_KEY_REQUIRED   set to 1 to also require that key to create a bond
+                    record (POST /api/bonds, and reconcile making a new row).
+                    Off by default, so sponsors can post from /build.
 
 Routes mirror the local dev server (api/server.py), under /api:
   GET  /api/bonds            GET /api/bonds/<id>       POST /api/bonds
@@ -26,6 +31,7 @@ but drafts never show in GET /api/bonds, which lists deployed bonds only.
 Run locally (the Vite dev proxy points here):  python3 ui/api/index.py
 """
 
+import hmac
 import os
 import sys
 
@@ -95,6 +101,8 @@ def get_bond_by_id(deal_id):
 
 @app.post(f"{P}/bonds")
 def create_bond():
+    if _bond_creation_locked() and not _key_ok():
+        return jsonify({"error": "creating bonds needs the admin key right now"}), 401
     body = request.get_json(force=True, silent=True) or {}
     try:
         payload = bonds.build_bond_payload(
@@ -129,6 +137,7 @@ def link_bond():
     if facts.deal_id != deal_id:
         return jsonify({"error": f"on-chain check failed: that bond belongs to deal {facts.deal_id!r}, not {deal_id!r}"}), 422
     try:
+        triggers.require_saved(network, facts.trigger)
         row = bonds.link_contract_address(
             deal_id, contract_address,
             trigger_address=facts.trigger,
@@ -138,6 +147,10 @@ def link_bond():
         )
     except bonds.BondNotFound:
         return jsonify({"error": "bond not found"}), 404
+    except triggers.TriggerNotReady as e:
+        return jsonify({"error": str(e)}), 422
+    except bonds.BondConflict as e:
+        return jsonify({"error": str(e)}), 409
     return jsonify({"ok": True, "bond": row})
 
 
@@ -150,7 +163,9 @@ def reconcile_bond():
     if claimed and claimed != facts.deal_id:
         return jsonify({"error": f"on-chain check failed: that bond belongs to deal {facts.deal_id!r}, not {claimed!r}"}), 422
     try:
+        triggers.require_saved(network, facts.trigger)
         result = bonds.reconcile_bond(
+            allow_create=not _bond_creation_locked() or _key_ok(),
             network=network,
             environment=facts.environment,
             contract_address=contract_address,
@@ -163,6 +178,10 @@ def reconcile_bond():
             maturity=body.get("maturity", ""),
             value=body.get("value", 0),
         )
+    except triggers.TriggerNotReady as e:
+        return jsonify({"error": str(e)}), 422
+    except bonds.BondConflict as e:
+        return jsonify({"error": str(e)}), 409
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify({"ok": True, **result})
@@ -182,11 +201,36 @@ def get_triggers():
         return jsonify({"error": str(e)}), 400
 
 
+def _key_ok() -> bool:
+    expected = os.environ.get("ADMIN_API_KEY", "").strip()
+    given = request.headers.get("X-Admin-Key", "").strip()
+    return bool(expected) and hmac.compare_digest(given.encode(), expected.encode())
+
+
+def _bond_creation_locked() -> bool:
+    return os.environ.get("BOND_CREATE_KEY_REQUIRED", "").strip().lower() in ("1", "true", "yes")
+
+
+def _admin_key_error():
+    """None if the request carries the admin key, else the response to return."""
+    expected = os.environ.get("ADMIN_API_KEY", "").strip()
+    if not expected:
+        return jsonify({"error": "saving triggers is off: ADMIN_API_KEY isn't set on the server"}), 503
+    given = request.headers.get("X-Admin-Key", "").strip()
+    if not hmac.compare_digest(given.encode(), expected.encode()):
+        return jsonify({"error": "wrong or missing admin key"}), 401
+    return None
+
+
 @app.post(f"{P}/triggers")
 def register_trigger():
     """Save a deployed trigger. Everything but dealType / scope is read from the
-    chain, and only triggers our company wallet reports to are accepted.
-    Calling it again for the same trigger refreshes its report figures."""
+    chain, and only triggers our company wallet owns and reports to are
+    accepted. Needs the admin key. Calling it again for the same trigger
+    refreshes its report figures."""
+    denied = _admin_key_error()
+    if denied:
+        return denied
     body = request.get_json(force=True, silent=True) or {}
     network, address = body.get("network", ""), body.get("address", "")
     facts = onchain.verify_trigger(network, address)

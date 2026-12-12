@@ -253,6 +253,20 @@ def check_for_new_bond(network: str, address: str | None) -> None:
         raise TriggerNotReady(f"that trigger isn't ready: {reason}")
 
 
+def require_saved(network: str, address: str | None) -> None:
+    """A bond can only be listed if the trigger it settles on is one we saved
+    (and haven't retired). Triggers are admin-key protected, so this stops a
+    bond that settles on a stranger's trigger from being listed as ours.
+    Raises TriggerNotReady."""
+    if network not in GUARDED_NETWORKS:
+        return
+    row = find_trigger(network, address) if address else None
+    if not row:
+        raise TriggerNotReady("that bond's trigger isn't one RHODEX has saved, so it can't be listed")
+    if row["status"] == "retired":
+        raise TriggerNotReady("that bond's trigger is retired")
+
+
 if __name__ == "__main__":
     import argparse
     import json

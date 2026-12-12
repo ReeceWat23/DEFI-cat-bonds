@@ -18,12 +18,19 @@
 export const BONDS_API = '/api/bonds'
 const PENDING_KEY = 'rhodex_pending_bond_links'
 
-async function post(path, body) {
-  const res = await fetch(`${BONDS_API}${path}`, {
+async function post(path, body, { promptForKey = false } = {}) {
+  // BOND_CREATE_KEY_REQUIRED (server) locks bond creation to the admin key.
+  // Send the key if this tab has one; only createDealRecord asks for it.
+  const send = (key) => fetch(`${BONDS_API}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(key ? { 'X-Admin-Key': key } : {}) },
     body: JSON.stringify(body),
   })
+  let res = await send(sessionStorage.getItem(ADMIN_KEY))
+  if (res.status === 401 && promptForKey) {
+    sessionStorage.removeItem(ADMIN_KEY)
+    res = await send(adminKey())
+  }
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     const err = new Error(data.error || `${path || '/bonds'} failed (${res.status})`)
@@ -43,7 +50,7 @@ export async function createDealRecord({ cedant, description, maturity, value, t
     productId: trigger.productId,
     productVersion: trigger.productVersion,
     network, environment,
-  })
+  }, { promptForKey: true })
   if (!data.dealId) throw new Error(data.error || 'the bond store did not return a bond id')
   return data.dealId
 }
@@ -139,14 +146,26 @@ export async function retryPending() {
 
 export const TRIGGERS_API = '/api/triggers'
 
+// Saving a trigger needs the server's ADMIN_API_KEY. It is typed in once per
+// browser tab and never built into the app, which anyone can read.
+const ADMIN_KEY = 'rhodex_admin_key'
+
+function adminKey() {
+  const key = sessionStorage.getItem(ADMIN_KEY) || window.prompt('Admin key (needed to save triggers):')?.trim()
+  if (!key) throw new Error('an admin key is needed to save triggers')
+  sessionStorage.setItem(ADMIN_KEY, key)
+  return key
+}
+
 /** Save a trigger row. `{ network, address, dealType, scope }` -> the row (with `ready`). */
 export async function registerTrigger({ network, address, dealType, scope = 'deal' }) {
   const res = await fetch(TRIGGERS_API, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Key': adminKey() },
     body: JSON.stringify({ network, address, dealType, scope }),
   })
   const data = await res.json().catch(() => ({}))
+  if (res.status === 401) sessionStorage.removeItem(ADMIN_KEY)   // ask again next time
   if (!res.ok) throw new Error(data.error || `saving the trigger failed (${res.status})`)
   return data.trigger
 }

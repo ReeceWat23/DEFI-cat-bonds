@@ -288,8 +288,9 @@ def parse_product_config(h: str) -> dict:
 
 def verify_trigger(network: str, address: str) -> TriggerFacts:
     """Read a trigger from the chain. Only RHODEX triggers pass: it must answer
-    TriggerBase's getters and report through our company wallet (that wallet
-    is what keeps it fresh). EVM only for now; Solana triggers come with the
+    TriggerBase's getters, and our company wallet must be both its reporter
+    (that wallet keeps it fresh) and its owner (only the owner can change the
+    reporter, so nobody else can swap it after it's saved). EVM only for now; Solana triggers come with the
     Solana launch. Raises NotVerified or VerifyUnavailable."""
     if not network or not address:
         raise NotVerified("network and address are required")
@@ -317,6 +318,8 @@ def verify_trigger(network: str, address: str) -> TriggerFacts:
     owner, reporter = _abi_address(call(SEL_OWNER)), _abi_address(call(SEL_REPORTER))
     if cfg["company"] and reporter.lower() != cfg["company"].lower():
         raise NotVerified("that trigger's reporter isn't the RHODEX company wallet, so we can't keep it fresh")
+    if cfg["company"] and owner.lower() != cfg["company"].lower():
+        raise NotVerified("that trigger isn't owned by the RHODEX company wallet")
     count = int(call(SEL_REPORT_COUNT), 16)
     last_value = last_at = None
     if count:

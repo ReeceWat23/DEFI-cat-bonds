@@ -32,6 +32,24 @@ Down the line this probably needs a **structuring dashboard** (see [spec.md §6]
 - [spec.md](spec.md): data structure, UI, settlement flow, rules, open questions
 - [test-plan.md](test-plan.md): end-to-end test on the Solana build (DEAL001)
 
+## Next stage: bond approvals terminal
+
+The NOAA stage adds new UIs (structured deal types, custom triggers), so it also adds a **terminal for new bonds**: a staff-only queue where every new bond waits for approval before it shows on the site.
+
+**Why:** anyone can deploy a CatBond that names our company wallet, because the wallet is just a constructor argument. The launch protections (2026-12-12) stop that bond from taking over an existing listing and require its trigger to be one we saved, but a stranger can still list a *new* bond on one of our real triggers with whatever name and description they like. Approval is the control that closes that.
+
+**Launch (controlled tests):** no queue. The protections in `ui/api/index.py` are enough with a small, known set of testers. If abuse shows up, set `BOND_CREATE_KEY_REQUIRED=1` in Vercel: creating a bond record then needs the admin key, so only staff can post.
+
+**Build:**
+- `rpos.approval_status`: `pending` | `approved` | `rejected`, `approved_at`, `approved_by`, `reviewer_note`. New rows start `pending`. Existing bonds are backfilled to `approved`.
+- Public `GET /api/bonds` and the bond page list `approved` only. A sponsor sees their own pending bond by link.
+- Approvals terminal (new Admin section, or the structuring page): newest first, each row shows the on-chain facts next to what the sponsor typed (company wallet, trigger and its status, sponsor address, raise, maturity, cedant, description) and flags mismatches. Approve / reject with a note.
+- Approve and reject are admin-key writes (a signed company-wallet message later, with the rest of staff auth).
+- Custom (structured) deals: the same queue, plus a check that the trigger spec hash matches the on-chain `monitor_ref`.
+- Notify staff when something is pending (email or push; decide at build).
+
+**Open questions:** auto-approve bonds from allow-listed sponsor addresses? SLA for review? Should a rejected bond be hidden or marked as rejected on its page?
+
 ## API check (2026-11-20)
 
 The local `water-level-api` (`~/water-level-api/backend`, port 3000) wasn't running, so I started it and checked:

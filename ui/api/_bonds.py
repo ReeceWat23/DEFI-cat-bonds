@@ -66,6 +66,15 @@ class BondNotFound(LookupError):
     pass
 
 
+class BondConflict(ValueError):
+    """The bond row can't take this contract: it's already linked to another one,
+    or the contract doesn't match what the draft said (network / trigger)."""
+
+
+def _same_address(a: str | None, b: str | None) -> bool:
+    return (a or "").lower() == (b or "").lower() if (a or "").startswith("0x") else a == b
+
+
 def _config() -> tuple[str, str]:
     url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
     # Tolerate the dashboard's "API URL" pasted with its REST path attached.
@@ -198,14 +207,33 @@ def link_contract_address(
     deployed to (in case it differs from the one the draft was created on).
     Fields left as None are not touched, so a record that already has them
     keeps them. Returns the updated row.
+
+    Safe against hijacking: a row that already has a contract is never
+    repointed (linking the same contract again is a no-op), and a draft only
+    takes a contract on the network and trigger it was created for. Raises
+    BondNotFound or BondConflict.
     """
+    row = get_bond(bond_id)
+    if row.get("contract_address"):
+        if _same_address(row["contract_address"], contract_address):
+            return row
+        raise BondConflict(f"bond {bond_id} is already linked to {row['contract_address']}")
+    if network and row.get("network") and row["network"] != network:
+        raise BondConflict(f"bond {bond_id} was created for {row['network']}, not {network}")
+    if trigger_address and row.get("trigger_address") and not _same_address(row["trigger_address"], trigger_address):
+        raise BondConflict(f"bond {bond_id} was created for trigger {row['trigger_address']}, not {trigger_address}")
     body = {"contract_address": contract_address}
     for col, val in (("trigger_address", trigger_address), ("product_id", product_id),
                      ("product_version", product_version), ("network", network)):
         if val not in (None, ""):
             body[col] = int(val) if col == "product_version" else val
-    rows = _request("PATCH", params={"id": f"eq.{int(bond_id)}"}, body=body, return_rows=True)
-    return _single(rows, bond_id)
+    # contract_address=is.null makes the write itself refuse a row someone else
+    # linked since we read it.
+    rows = _request("PATCH", params={"id": f"eq.{int(bond_id)}", "contract_address": "is.null"},
+                    body=body, return_rows=True)
+    if not rows:
+        raise BondConflict(f"bond {bond_id} was linked by someone else just now")
+    return rows[0]
 
 
 def find_by_address(network: str, contract_address: str) -> dict | None:
@@ -231,6 +259,7 @@ def reconcile_bond(
     description: str = "",
     maturity: str = "",
     value: float = 0,
+    allow_create: bool = True,
 ) -> dict:
     """
     Make sure a deployed bond has exactly one linked Supabase row. Idempotent,
@@ -274,6 +303,8 @@ def reconcile_bond(
                                         **{k: v for k, v in details.items()})
             return {"state": "linked", "bond": row}
 
+    if not allow_create:
+        raise ValueError("this bond has no draft record, and new bond records need the admin key")
     if not environment:
         raise ValueError("environment is required to create a missing bond row")
     payload = build_bond_payload(
