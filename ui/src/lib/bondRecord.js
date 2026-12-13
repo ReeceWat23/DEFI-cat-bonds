@@ -203,3 +203,31 @@ export async function getCanonicalTriggers(network) {
   if (!res.ok) throw new Error(data.error || `loading canonical triggers failed (${res.status})`)
   return data
 }
+
+/** Re-read a listed bond's lifecycle status (matured, triggered…) from the chain
+ *  into its record. Resolves to the row, or null if the bond isn't listed. */
+export async function refreshBondStatus({ network, address }) {
+  const res = await fetch(`${BONDS_API}/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ network, address }),
+  })
+  if (res.status === 404) return null
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || `refreshing the bond failed (${res.status})`)
+  return data.bond
+}
+
+/** Admin's "Refresh from chain": updates every saved trigger and listed bond.
+ *  Needs the admin key. Resolves to { triggers, bonds, failed }. */
+export async function refreshEverything() {
+  const res = await fetch('/api/refresh-all', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Key': adminKey() },
+    body: '{}',
+  })
+  const data = await res.json().catch(() => ({}))
+  if (res.status === 401) sessionStorage.removeItem(ADMIN_KEY)
+  if (!res.ok) throw new Error(data.error || `refresh failed (${res.status})`)
+  return data
+}

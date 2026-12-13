@@ -21,7 +21,7 @@ export default function HomePageV2() {
           <Tokenize />
           <Scale />
           <HowItWorks />
-          <footer className="mx-6 flex justify-between border-t border-ink/25 px-0 py-10 text-[10.5px] tracking-label text-ink md:mx-14">
+          <footer className="mx-6 flex justify-between border-t border-ink/25 px-0 py-4 text-[10.5px] tracking-label text-ink md:mx-14">
             <span>DIGITAL / TRANSPARENT / DEMOCRATIZED</span>
             <span>PLANET XEDHOR — GLOBAL MARKETS</span>
           </footer>

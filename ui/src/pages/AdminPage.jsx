@@ -19,7 +19,7 @@ import LiveBondsMap from '../components/build-bond/LiveBondsMap'
 import BondRecordStatus from '../components/BondRecordStatus'
 import TriggerDirectory from '../components/TriggerDirectory'
 import MainnetNotice, { confirmMainnet } from '../components/MainnetNotice'
-import { createDealRecord, linkWithRetry, registerTrigger, refreshTrigger, listTriggers } from '../lib/bondRecord'
+import { createDealRecord, linkWithRetry, registerTrigger, refreshTrigger, refreshBondStatus, listTriggers } from '../lib/bondRecord'
 
 // Iteration 2 (sprint plan §3): "use the ghost design system already
 // applied on the Build page... match its tokens, spacing and typography
@@ -802,11 +802,13 @@ function ManageSection() {
   const { isWriting: isPending, isConfirming, isConfirmed, hash: txHash, error: writeError } = actions.tx
   const isBusy = isPending || isConfirming
   const refreshTriggerRecord = useRefreshTriggerRecord(family)
+  const refreshBondRecord = useRefreshBondRecord(family)
 
   useEffect(() => {
     if (isConfirmed) {
       refetchBond(); refetchTrigger(); refetchUsdc(); setReportLossB(''); setReportNote('')
       refreshTriggerRecord(effectiveTriggerAddr)
+      refreshBondRecord(bondRef?.address)
     }
   }, [isConfirmed])
 
@@ -1252,6 +1254,21 @@ function useRefreshTriggerRecord(family) {
       await refreshTrigger({ network, address })
     } catch (e) {
       console.warn('trigger refresh failed', e)
+    }
+  }
+}
+
+/** Same for a bond: after a bond action confirms (deposit, mark matured, settle…),
+ *  save its new lifecycle status. Best effort: the monitor's sweep catches misses. */
+function useRefreshBondRecord(family) {
+  const networkIdentity = useNetworkIdentity(family)
+  return async (address) => {
+    if (family !== FAMILY.EVM || !isValidAddress(address, family)) return
+    try {
+      const { network } = await networkIdentity()
+      await refreshBondStatus({ network, address })
+    } catch (e) {
+      console.warn('bond status refresh failed', e)
     }
   }
 }

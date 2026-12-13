@@ -276,7 +276,7 @@ export default function HowItWorksBlock() {
   return (
     <section ref={stageRef} id="s6" className={`${s.stage} relative h-screen overflow-hidden`}>
       <div className="absolute left-6 top-8 z-20 md:left-14 md:top-10">
-        <SectionMarker n="04" title="Modularity" />
+        <SectionMarker n="03" title="The RPO" />
       </div>
 
       <div ref={hostRef} className="absolute inset-0 z-[1] [&>canvas]:block [&>canvas]:h-full [&>canvas]:w-full" />
@@ -292,10 +292,7 @@ export default function HowItWorksBlock() {
         <div className={`${s.stateLabel} pointer-events-auto`}>State <span ref={stateNameRef}>1</span></div>
 
         <div className="pointer-events-auto">
-          <div ref={introRef} className={s.copy}>
-            <h2>A Rhodex bond runs itself. From the moment capital is raised to maturity or trigger, every step is automated.</h2>
-            <p>Click a block to see what it does.</p>
-          </div>
+          <div ref={introRef} className={s.copy} />
           <div ref={detailRef} className={s.detail} role="status" aria-live="polite">
             <h3 ref={titleRef} />
             <div ref={bodyRef} className={s.body} />

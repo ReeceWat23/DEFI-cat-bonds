@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useGSAP } from '@gsap/react'
 import { gsap } from '../lib/gsapSetup'
 import { useReducedMotion, pinDistance } from '../lib/motion'
-import { SectionMarker } from './Chain'
 
 // R3F is code-split and mounted only when the section is within one viewport.
 const ScaleScene = lazy(() => import('./ScaleScene'))
@@ -46,15 +45,11 @@ export default function Scale() {
 
       <div className="pointer-events-none relative z-20 mx-auto flex h-full max-w-[1180px] flex-col justify-between py-24 text-navy">
         <div>
-          <SectionMarker n="03" title="The scale of the unlock" />
           <h2 className="max-w-[22ch] text-[clamp(24px,2.8vw,38px)] font-light leading-tight">What Rhodex unlocks.</h2>
           <p className="mt-3 max-w-[44ch] text-[13px]">Capital markets are <b className="font-medium">2,678×</b> the cat bond market and <b className="font-medium">230×</b> reinsurance capital.</p>
         </div>
         <div className="flex items-end justify-between">
           <div className="label">1 unit = {fmt(unit)}</div>
-          <div className="relative">
-            <div className="label text-right opacity-70">True linear scale · only the camera moves</div>
-          </div>
         </div>
       </div>
 

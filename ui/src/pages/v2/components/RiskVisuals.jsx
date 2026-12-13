@@ -126,8 +126,7 @@ export function ListVisual() {
       <div className="mt-6 grid grid-cols-5 gap-2">
         {DEPOSITS.map((d, i) => (
           <div key={i} className={`${s.chip} ${i < investors ? s.chipOn : ''}`}>
-            <span className="label opacity-60">Investor</span>
-            <span className="text-[12px] tabular-nums">{money(d)}</span>
+            <span className="text-[12px] tabular-nums text-center">{money(d)}</span>
           </div>
         ))}
       </div>
@@ -152,8 +151,7 @@ export function ManageVisual() {
   return (
     <div ref={box} className={`${s.visual} ${run ? s.play : ''}`}>
       <div className="flex items-baseline justify-between">
-        <span className="label opacity-70">The risk, watched live</span>
-        <span className="label opacity-70">12-month term</span>
+        <span className="label opacity-70">Live risk</span>
       </div>
       <svg viewBox={`0 0 ${MW} ${MH}`} className="mt-2 w-full" role="img"
         aria-label="Monthly readings of the covered risk, all below the trigger line, so investors keep their money.">
@@ -174,7 +172,7 @@ export function ManageVisual() {
         </div>
         <div>
           <div className="label opacity-70">At maturity</div>
-          <div className="mt-2 text-[13px] leading-snug">No trigger, so investors withdraw their $25.0M.</div>
+          <div className="mt-2 text-[13px] leading-snug">Investors withdraw principal.</div>
         </div>
       </div>
     </div>

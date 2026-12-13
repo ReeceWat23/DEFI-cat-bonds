@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { listTriggers } from '../lib/bondRecord'
+import { listTriggers, refreshEverything } from '../lib/bondRecord'
 import { NETWORKS } from '../chains'
 import { GhostButton } from './build-bond/primitives'
 
@@ -29,6 +29,24 @@ export default function TriggerDirectory({ renderDetail }) {
   const [error, setError] = useState(null)
   const [query, setQuery] = useState('')
   const [openId, setOpenId] = useState(null)
+  const [syncing, setSyncing] = useState(false)
+  const [syncNote, setSyncNote] = useState('')
+
+  // No scheduler yet: this is how the database catches up with the chain.
+  async function syncFromChain() {
+    setSyncing(true); setSyncNote('')
+    try {
+      const r = await refreshEverything()
+      setSyncNote(
+        `Checked ${r.triggers.checked} triggers (${r.triggers.changed} changed) and ${r.bonds.checked} bonds (${r.bonds.changed} changed)` +
+        (r.failed.length ? `; ${r.failed.length} couldn't be read.` : '.'))
+      load()
+    } catch (e) {
+      setSyncNote(`Refresh failed: ${e.message}`)
+    } finally {
+      setSyncing(false)
+    }
+  }
 
   const load = useCallback(() => {
     setError(null)
@@ -55,7 +73,11 @@ export default function TriggerDirectory({ renderDetail }) {
           className="flex-1 min-w-0 border border-[var(--wkb-hairline)] bg-transparent px-3 py-1.5 text-sm text-[var(--wkb-ink)] placeholder-[var(--wkb-ink-muted)] focus:outline-none focus:border-[var(--wkb-ink-muted)]"
         />
         <GhostButton className="flex-shrink-0" onClick={load}>Reload</GhostButton>
+        <GhostButton className="flex-shrink-0" highlight onClick={syncFromChain} disabled={syncing}>
+          {syncing ? 'Refreshing…' : 'Refresh from chain'}
+        </GhostButton>
       </div>
+      {syncNote && <p className="text-xs text-[var(--wkb-ink-muted)]">{syncNote}</p>}
 
       {error && <p className="text-xs text-red-600">Couldn't load triggers: {error}</p>}
       {!rows && !error && <p className="text-xs text-[var(--wkb-ink-muted)]">Loading triggers…</p>}

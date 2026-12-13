@@ -122,6 +122,20 @@ def refresh_saved_triggers() -> list[dict] | dict:
         return {"skipped": str(e)}
 
 
+def refresh_bond_statuses() -> list[dict] | dict:
+    """Re-read every listed bond that isn't matured or triggered yet and save
+    its lifecycle status (Supabase rpos.chain_status). Same env as above."""
+    import os
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "ui", "api"))
+    try:
+        import _bonds
+        return _bonds.refresh_all()
+    except EnvironmentError as e:
+        return {"skipped": str(e)}
+
+
 if __name__ == "__main__":
     import json
-    print(json.dumps({"polled": poll_due_products(), "triggers": refresh_saved_triggers()}, indent=2))
+    print(json.dumps({"polled": poll_due_products(), "triggers": refresh_saved_triggers(),
+                      "bonds": refresh_bond_statuses()}, indent=2))

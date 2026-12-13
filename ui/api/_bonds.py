@@ -333,6 +333,47 @@ def update_bond_status(bond_id, status_code: int) -> dict:
     return _single(rows, bond_id)
 
 
+# CatBond status -> the legacy status_triggered code
+_LEGACY_CODE = {"triggered": STATUS_TRIGGERED, "matured": STATUS_MATURED}
+FINAL_STATUSES = ("matured", "triggered")   # the contract never leaves these
+
+
+def refresh_status(row: dict, now: str | None = None) -> dict:
+    """Read a linked bond's status from the chain and save it. Only writes
+    status_changed_at when the status actually changed. Returns the updated
+    row, or the row as is if it has no contract yet."""
+    import _onchain
+    from datetime import datetime, timezone
+    if not row.get("contract_address") or not row.get("network"):
+        return row
+    status = _onchain.read_bond_status(row["network"], row["contract_address"])
+    stamp = now or datetime.now(timezone.utc).isoformat()
+    body = {"chain_status": status, "status_triggered": _LEGACY_CODE.get(status, STATUS_OK),
+            "status_checked_at": stamp}
+    if row.get("chain_status") != status:
+        body["status_changed_at"] = stamp
+    rows = _request("PATCH", params={"id": f"eq.{int(row['id'])}"}, body=body, return_rows=True)
+    return rows[0] if rows else {**row, **body}
+
+
+def refresh_all(network: str | None = None) -> list[dict]:
+    """The sweep: re-read every deployed bond that hasn't reached a final
+    status (local chains skipped). One failure doesn't stop the rest."""
+    import _onchain
+    params = {"select": "*", "contract_address": "not.is.null", "environment": "neq.local",
+              "or": "(chain_status.is.null,chain_status.not.in.(matured,triggered))"}
+    if network:
+        params["network"] = f"eq.{network}"
+    out = []
+    for row in _request("GET", params=params):
+        try:
+            new = refresh_status(row)
+            out.append({"id": row["id"], "was": row.get("chain_status"), "status": new["chain_status"]})
+        except (_onchain.NotVerified, _onchain.VerifyUnavailable, requests.HTTPError) as e:
+            out.append({"id": row["id"], "was": row.get("chain_status"), "error": str(e)})
+    return out
+
+
 def get_bond(bond_id) -> dict:
     """Read one bond row by id. Raises BondNotFound if it doesn't exist."""
     rows = _request("GET", params={"id": f"eq.{int(bond_id)}", "select": BOND_SELECT})

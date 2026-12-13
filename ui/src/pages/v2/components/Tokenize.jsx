@@ -1,13 +1,15 @@
 import { SectionMarker } from './Chain'
 import { CONTACT_HREF } from './contact'
 
+const ARTEMIS_URL = 'https://www.artemis.bm/deal-directory/'
+
 const BENEFITS = [
   ['Trade any time', 'Ownership changes hands in minutes, any day, instead of through a slow manual process.'],
   ['Smaller pieces', 'Split a position into smaller units so more investors can take part.'],
   ['One shared record', 'Who owns what sits on a public ledger that everyone can check.'],
   ['Automatic payouts', 'Interest and principal go straight to whoever holds the token.'],
   ['Same bond underneath', 'The original deal and its terms don’t change. The token mirrors them.'],
-  ['Rules built in', 'Limit holders to approved, verified investors where the deal requires it.'],
+  ['Compliance', 'Transfer rules are encoded in the token itself, so only approved, verified investors can hold it where the deal requires.'],
 ]
 
 export default function Tokenize() {
@@ -21,8 +23,9 @@ export default function Tokenize() {
           </h2>
           <div className="text-[14px] leading-relaxed opacity-85">
             <p>
-              For catastrophe bonds already placed in the market, we create a <b className="font-medium">digital twin</b>:
-              tokens that represent ownership of the bond&rsquo;s principal and the interest it pays.
+              For cat bonds already placed in the{' '}
+              <a className="underline underline-offset-2" href={ARTEMIS_URL} target="_blank" rel="noopener noreferrer">market</a>,
+              we can tokenize that deal. Tokens represent ownership of the underlying bond.
             </p>
             <a href={CONTACT_HREF}
               className="mt-6 inline-block rounded-lg bg-accent px-4 py-3 text-[11px] uppercase tracking-[.06em] text-white">

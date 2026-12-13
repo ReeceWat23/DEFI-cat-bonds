@@ -39,6 +39,10 @@ BOND_DISCRIMINATOR = hashlib.sha256(b"account:Bond").digest()[:8]
 SEL_DEAL_ID        = "0xba464048"
 SEL_COMPANY_WALLET = "0x1ec32d15"
 SEL_TRIGGER        = "0x7fec8d38"
+SEL_STATUS         = "0x200d2ed2"
+
+# CatBond.Status, in declaration order
+BOND_STATUSES = ("funding", "subscription", "active", "matured", "triggered")
 
 EVM_COMPANY_DEFAULT = "0xE1ea925Bc3Ef4706ca6a22E72FC83828098377B9"
 SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
@@ -327,3 +331,27 @@ def verify_trigger(network: str, address: str) -> TriggerFacts:
         last_value, last_at = _word(report, 0), _word(report, 1)
     return TriggerFacts(network=network, address=address, environment=cfg["environment"], owner=owner, reporter=reporter,
                         report_count=count, last_value=last_value, last_report_at=last_at, **product)
+
+
+# ── bond lifecycle status ────────────────────────────────────────────────────
+
+def read_bond_status(network: str, address: str) -> str:
+    """CatBond.status() as a name: funding / subscription / active / matured /
+    triggered. EVM only. Raises NotVerified or VerifyUnavailable."""
+    cfg = _network(network)
+    if cfg["family"] != "evm":
+        raise NotVerified("bond status can only be read for EVM bonds for now")
+    if not (address.startswith("0x") and len(address) == 42):
+        raise NotVerified("not an EVM address")
+    try:
+        out = _rpc(cfg["rpc"], "eth_call", [{"to": address, "data": SEL_STATUS}, "latest"])
+    except VerifyUnavailable as e:
+        if "revert" in str(e).lower():
+            raise NotVerified("contract didn't answer like a CatBond") from e
+        raise
+    if not out or out == "0x":
+        raise NotVerified("contract didn't answer like a CatBond")
+    code = int(out, 16)
+    if code >= len(BOND_STATUSES):
+        raise NotVerified(f"unknown bond status {code}")
+    return BOND_STATUSES[code]

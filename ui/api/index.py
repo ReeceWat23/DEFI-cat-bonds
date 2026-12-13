@@ -16,8 +16,10 @@ Env (Vercel project settings, never in the repo):
 Routes mirror the local dev server (api/server.py), under /api:
   GET  /api/bonds            GET /api/bonds/<id>       POST /api/bonds
   POST /api/bonds/link       GET /api/bonds/status     POST /api/bonds/reconcile
+  POST /api/bonds/refresh    (re-read a bond's lifecycle status from the chain)
   GET  /api/triggers         POST /api/triggers   (register, read from the chain)
   GET  /api/triggers/canonical?network=           POST /api/triggers/refresh
+  POST /api/refresh-all      (admin key: refresh every trigger and bond from the chain)
 
 No CORS headers: the page and the API share an origin on Vercel. Local dev
 goes through the Vite proxy (vite.config.js), also same-origin.
@@ -154,6 +156,21 @@ def link_bond():
     return jsonify({"ok": True, "bond": row})
 
 
+@app.post(f"{P}/bonds/refresh")
+def refresh_bond():
+    """Re-read a listed bond's status from the chain (matured / triggered / ...),
+    e.g. after settlement. Open like the trigger refresh: it only copies what
+    the chain says, onto a row that already exists."""
+    body = request.get_json(force=True, silent=True) or {}
+    network, address = body.get("network", ""), body.get("address", "")
+    if not network or not address:
+        return jsonify({"error": "network and address are required"}), 400
+    row = bonds.find_by_address(network, address)
+    if not row:
+        return jsonify({"error": "that bond isn't listed"}), 404
+    return jsonify({"ok": True, "bond": bonds.refresh_status(row)})
+
+
 @app.post(f"{P}/bonds/reconcile")
 def reconcile_bond():
     body = request.get_json(force=True, silent=True) or {}
@@ -245,6 +262,25 @@ def register_trigger():
             return jsonify({"error": "this network already has a canonical trigger for that deal type; retire it first"}), 409
         raise
     return jsonify({"ok": True, "trigger": triggers.with_readiness(row)})
+
+
+@app.post(f"{P}/refresh-all")
+def refresh_everything():
+    """Admin's "Refresh from chain": re-read every saved trigger and every listed
+    bond that isn't matured or triggered, so the database catches up with the
+    chain on demand (there's no scheduler yet). Needs the admin key, since it
+    makes one or more RPC calls per row."""
+    denied = _admin_key_error()
+    if denied:
+        return denied
+    trig, bond = triggers.refresh_all(), bonds.refresh_all()
+    failed = [r for r in trig + bond if "error" in r]
+    return jsonify({
+        "ok": True,
+        "triggers": {"checked": len(trig), "changed": sum(1 for r in trig if r.get("status") and r["status"] != r["was"])},
+        "bonds": {"checked": len(bond), "changed": sum(1 for r in bond if r.get("status") and r["status"] != r["was"])},
+        "failed": failed,
+    })
 
 
 @app.get(f"{P}/triggers/canonical")
