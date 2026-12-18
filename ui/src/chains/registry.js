@@ -10,7 +10,7 @@
 
 import { FAMILY } from './types'
 import {
-  CANONICAL_TRIGGERS, LOCAL_RDX_TOKEN, RHODEX_COMPANY_WALLET, TESTNET_USDC, MAINNET_USDC,
+  CANONICAL_TRIGGERS, LOCAL_RDX_TOKEN, RHODEX_COMPANY_WALLET, TESTNET_USDC, MAINNET_USDC, DEMO_RDX,
   BASE_TRIGGERS, BASE_SEPOLIA_TRIGGERS,
 } from '../constants/abis'
 
@@ -54,7 +54,7 @@ export const NETWORKS = [
   },
   {
     id: 'eip155:84532', family: FAMILY.EVM, environment: 'testnet', label: 'Base Sepolia',
-    chainId: 84532, rpcUrl: '', mint: TESTNET_USDC['Base Sepolia'],
+    chainId: 84532, rpcUrl: '', mint: DEMO_RDX,   // demo branch: RDX instead of Circle's test USDC
     triggers: Object.fromEntries(Object.entries(BASE_SEPOLIA_TRIGGERS).filter(([, a]) => a)),
     companyWallet: RHODEX_COMPANY_WALLET,
   },

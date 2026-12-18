@@ -45,9 +45,15 @@ export const MAINNET_USDC = {
 export const BASE_TRIGGERS = { economic: '', industry: '' }
 export const BASE_SEPOLIA_TRIGGERS = { economic: '', industry: '' }
 
+// RDX demo token on Base Sepolia: test money, so a demo isn't limited by
+// Circle's faucet. Deploy / mint with `DEAL 000/demo-rdx.sh`. The address is
+// fixed in advance (CREATE2).
+export const DEMO_RDX = '0xFF1B1F6CAF27C50e51f88D59477B6ac985aba643'
+
 export const TESTNET_USDC = {
+  'Base Sepolia RDX (demo)': DEMO_RDX,
   'Sepolia': '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
-  'Base Sepolia': '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
+  'Base Sepolia USDC': '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
   'Arbitrum Sepolia': '0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d',
 }
 
@@ -79,3 +85,7 @@ export const CANONICAL_TRIGGERS = {
   economic: '0x959922bE3CAee4b8Cd9a407cc3ac1C251C2007B1',
   industry: '0x4A679253410272dd5232B3Ff7cF5dbB88f295319',
 }
+
+/** Ticker for a bond's payment token: our test token, or USDC. */
+export const tokenSymbol = (address) =>
+  [DEMO_RDX, LOCAL_RDX_TOKEN].some(a => a.toLowerCase() === address?.toLowerCase()) ? 'RDX' : 'USDC'

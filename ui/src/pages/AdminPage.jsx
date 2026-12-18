@@ -6,7 +6,7 @@ import {
   makeBondRef, resolveBondRef, isValidAddress, sameAddress, FAMILY, NETWORKS, defaultNetwork,
   useNetworkIdentity, useEvmNetwork,
 } from '../chains'
-import { TESTNET_USDC, RHODEX_COMPANY_WALLET } from '../constants/abis'
+import { TESTNET_USDC, RHODEX_COMPANY_WALLET, tokenSymbol } from '../constants/abis'
 import {
   formatUSDC, safeParseUSDC, parseUSDC, formatDate, formatBps, formatAge,
   statusLabel, statusColor, daysToSeconds, formatUSDWhole,
@@ -177,6 +177,12 @@ function DeploySection() {
   const [triggerAddr, setTriggerAddr] = useState(() => savedFor('catbond_trigger', family))
   const [bondAddr, setBondAddr] = useState(() => savedFor('catbond_address', family))
 
+  // On a real EVM network, pre-fill that network's token unless one is typed in.
+  useEffect(() => {
+    if (!onSolana && evmNet?.mint && evmNet.environment !== 'local') setForm(f => ({ ...f, usdc: f.usdc || evmNet.mint }))
+  }, [onSolana, evmNet?.id])
+  const symbol = tokenSymbol(form.usdc)
+
   // Switching chain swaps the company wallet and collateral mint defaults
   // and re-reads whichever saved addresses belong to the new chain.
   function chooseFamily(next) {
@@ -309,13 +315,13 @@ function DeploySection() {
   }
 
   async function handleDeployBond() {
-    if (!confirmMainnet(activeNet, `Deploy a ${form.coverage} USDC bond with sponsor ${form.sponsor || '(unset)'}.`)) return
+    if (!confirmMainnet(activeNet, `Deploy a ${form.coverage} ${symbol} bond with sponsor ${form.sponsor || '(unset)'}.`)) return
     if (!triggerAddr) return alert('Deploy trigger first (Step 1)')
     if (!isValidAddress(triggerAddr, family)) return alert(`The saved trigger is not a ${onSolana ? 'Solana' : 'EVM'} address. Run Step 1 to deploy one.`)
     if (triggerMissing) return alert(`No trigger found at ${triggerAddr} on the connected network — it's probably from an earlier chain. Run Step 1 to deploy a fresh one.`)
     if (!isValidAddress(form.sponsor, family)) return alert('Invalid sponsor address')
     if (!isValidAddress(form.companyWallet, family)) return alert('Invalid company wallet address')
-    if (!isValidAddress(form.usdc, family)) return alert(onSolana ? 'Invalid collateral mint address' : 'Invalid USDC address')
+    if (!isValidAddress(form.usdc, family)) return alert(onSolana ? 'Invalid collateral mint address' : 'Invalid token address')
     const thresholdB = parseFloat(form.lossThresholdB)
     if (!form.lossThresholdB || isNaN(thresholdB) || thresholdB <= 0)
       return alert('Enter a loss threshold in billions (e.g. 370 for $370B)')
@@ -463,7 +469,7 @@ function DeploySection() {
 
         {/* USDC with testnet presets */}
         <div className="sm:col-span-2">
-          <label className="block text-xs text-[var(--wkb-ink-muted)] mb-1">{onSolana ? 'USDC Mint' : 'USDC Address'}</label>
+          <label className="block text-xs text-[var(--wkb-ink-muted)] mb-1">{onSolana ? 'USDC Mint' : `${symbol} Address`}</label>
           <div className="flex gap-2">
             <input
               type="text"
@@ -493,14 +499,14 @@ function DeploySection() {
           hint="800 = 8% flat on total coverage for the full term"
         />
         <FormField
-          label="Coverage Amount (USDC)"
+          label={`Coverage Amount (${symbol})`}
           value={form.coverage}
           onChange={set('coverage')}
           type="number"
           hint="Max principal the bond accepts (e.g. 75000)"
         />
         <FormField
-          label="Min Investment (USDC)"
+          label={`Min Investment (${symbol})`}
           value={form.minInvestment}
           onChange={set('minInvestment')}
           type="number"
@@ -577,7 +583,7 @@ function DeploySection() {
             </div>
             <div className="flex justify-between mt-1">
               <span className="text-[var(--wkb-ink-muted)] text-xs opacity-70">+ 0.5% origination fee on top</span>
-              <span className="text-[var(--wkb-ink-muted)] text-xs">{formatUSDC((estimatedBudget * 10050n) / 10000n)} total USDC needed</span>
+              <span className="text-[var(--wkb-ink-muted)] text-xs">{formatUSDC((estimatedBudget * 10050n) / 10000n)} total {symbol} needed</span>
             </div>
           </div>
         )}
@@ -937,7 +943,7 @@ function ManageSection() {
             <p className="text-amber-600 text-xs pt-1">Connect wallet to take actions.</p>
           )}
           <div className="text-xs text-[var(--wkb-ink-muted)] pt-1">
-            {family === FAMILY.SOLANA ? 'Your token balance' : 'USDC balance'}: {formatUSDC(usdcBalance)} ·{' '}
+            {family === FAMILY.SOLANA ? 'Your token balance' : `${tokenSymbol(bondUsdc)} balance`}: {formatUSDC(usdcBalance)} ·{' '}
             {actions.requiresApproval ? <>Allowance to bond: {formatUSDC(usdcAllowance)}</> : 'No approval needed (Solana)'}
           </div>
         </div>
@@ -955,10 +961,10 @@ function ManageSection() {
         {/* Fund Coupon Budget */}
         <AdminAction
           title="Fund Coupon Budget"
-          description={`Sponsor deposits coupon budget to open subscription window. Required: ${formatUSDC(requiredCouponBudget)} + 0.5% fee. Your USDC balance: ${formatUSDC(usdcBalance)}.`}
+          description={`Sponsor deposits coupon budget to open subscription window. Required: ${formatUSDC(requiredCouponBudget)} + 0.5% fee. Your ${tokenSymbol(bondUsdc)} balance: ${formatUSDC(usdcBalance)}.`}
           onClick={fundBudget}
           disabled={isBusy || !isConnected || statusNum !== 0}
-          label={needsBudgetApprove ? '① Approve USDC' : actions.requiresApproval ? '② Fund Coupon Budget' : 'Fund Coupon Budget'}
+          label={needsBudgetApprove ? `① Approve ${tokenSymbol(bondUsdc)}` : actions.requiresApproval ? '② Fund Coupon Budget' : 'Fund Coupon Budget'}
         />
 
         {/* Close Subscription */}
