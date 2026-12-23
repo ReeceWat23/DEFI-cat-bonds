@@ -157,12 +157,15 @@ contract CatBond is ReentrancyGuard {
     LastCheck public lastCheck;
 
     /// @dev The report that started the current review, and when it ends.
+    ///      reportCount is the trigger's report count at that moment, so a
+    ///      correction is any later report, even one in the same second.
     ///      All zero outside InReview.
     struct Review {
         uint256 value;
         uint256 reportedAt;
         uint256 startedAt;
         uint256 deadline;
+        uint256 reportCount;
     }
 
     Review public review;
@@ -465,7 +468,8 @@ contract CatBond is ReentrancyGuard {
             value:      lastCheck.value,
             reportedAt: lastCheck.reportedAt,
             startedAt:  _now(),
-            deadline:   deadline
+            deadline:   deadline,
+            reportCount: trigger.reportCount()
         });
         status = Status.InReview;
         emit ReviewStarted(lastCheck.value, lastCheck.reportedAt, deadline, msg.sender);
@@ -496,8 +500,8 @@ contract CatBond is ReentrancyGuard {
     ///         reversal is backed by a public report. Only inside the window.
     function clearReview() external onlyCompanyWallet inStatus(Status.InReview) {
         if (_now() >= review.deadline) revert ReviewWindowClosed();
+        if (trigger.reportCount() <= review.reportCount) revert NoCorrectedReport();
         ITrigger.Report memory r = trigger.latestReportSince(activeStart);
-        if (r.reportedAt <= review.reportedAt) revert NoCorrectedReport();
         if (r.value >= threshold) revert TriggerAlreadyFired();
         _endReview(r);
     }

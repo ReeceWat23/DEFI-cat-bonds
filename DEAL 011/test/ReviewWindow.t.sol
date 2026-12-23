@@ -80,11 +80,12 @@ contract ReviewWindowTest is Test {
         _startReview();
 
         assertEq(uint(_status()), uint(CatBond.Status.InReview));
-        (uint256 value, uint256 reportedAt, uint256 startedAt, uint256 deadline) = bond.review();
+        (uint256 value, uint256 reportedAt, uint256 startedAt, uint256 deadline, uint256 count) = bond.review();
         assertEq(value, SANDY);
         assertEq(reportedAt, block.timestamp);
         assertEq(startedAt, block.timestamp);
         assertEq(deadline, block.timestamp + WINDOW);
+        assertEq(count, 1);
         assertEq(usdc.balanceOf(address(bond)), held, "no money moves on review start");
     }
 
@@ -156,7 +157,7 @@ contract ReviewWindowTest is Test {
         bond.clearReview();
 
         assertEq(uint(_status()), uint(CatBond.Status.Active));
-        (uint256 value,,, uint256 deadline) = bond.review();
+        (uint256 value,,, uint256 deadline,) = bond.review();
         assertEq(value, 0);
         assertEq(deadline, 0);
 
@@ -164,6 +165,14 @@ contract ReviewWindowTest is Test {
         vm.warp(block.timestamp + 30 days);
         _startReview();
         assertEq(uint(_status()), uint(CatBond.Status.InReview));
+    }
+
+    function test_ClearReview_CorrectionInTheSameSecondCounts() public {
+        _startReview();
+        _report(CALM);                       // no time passes
+        vm.prank(company);
+        bond.clearReview();
+        assertEq(uint(_status()), uint(CatBond.Status.Active));
     }
 
     function test_ClearReview_NeedsANewerReport() public {

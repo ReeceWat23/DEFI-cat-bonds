@@ -1,6 +1,6 @@
 # DEAL 011: API-based deals, anchored on NOAA
 
-Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** Phase 3 is under way: the review window and the deploy script are built. Written 2026-12-15. DEAL 011 is its own bond type, separate from DEAL 000: its contracts started as copies and now add the review window (§4.1) and `ApiTrigger`. DEAL 000 is unchanged. EVM only for now. Edit the decisions in §8 inline.
+Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** Phase 3 is nearly done: the review window, deploy script and reporter are built, and Sandy runs end to end on a local chain. Left in phase 3: a scheduled monitor and the unit-aware UI. Written 2026-12-15. DEAL 011 is its own bond type, separate from DEAL 000: its contracts started as copies and now add the review window (§4.1) and `ApiTrigger`. DEAL 000 is unchanged. EVM only for now. Edit the decisions in §8 inline.
 
 ## 1. The anchor thesis
 
@@ -116,7 +116,7 @@ As built (`src/catbond/CatBond.sol`, tests in `test/ReviewWindow.t.sol`):
 - The constructor takes `_reviewWindow` in seconds, after `_termDuration`, and rejects anything outside 1 to 365 days.
 - `review()` returns the report that started the review (value and time), when it started, and the deadline.
 - The company can still call `settle()` straight from Active on a fresh crossing report: a review confirmed on the spot. From review, `settle()` refuses if the latest report has been corrected below the threshold.
-- `clearReview()` needs a report newer than the one that started the review, below the threshold, before the deadline.
+- `clearReview()` needs a later report than the one that started the review (counted by the trigger's report count, so a correction in the same second still counts), below the threshold, before the deadline.
 - Investors can keep claiming vested coupon while the bond is in review.
 
 This only touches `CatBond.sol`, and only the DEAL 011 copy. DEAL 000 and live bonds do not change: they stay a separate bond type. No Solana version for now.
@@ -168,7 +168,7 @@ Each phase ends with something we can check.
 | 0 | `DEAL 011/` with copied contracts | **Done.** 57 of 57 tests pass, files identical to DEAL 000 |
 | 1 | **Core:** spec validator and hash, evaluator, NOAA product file and adapter, replay | **Done.** Replaying Sandy gives `1102583333`; the table in §5 is reproduced |
 | 2 | **Structuring dashboard** (§7.1) | **Built.** Saving drafts needs the `trigger_specs` migration run in Supabase |
-| 3 | **On-chain run:** review window with tests (**done**, 78 of 78 tests pass), DEAL 011 deploy script (**done**, §7.3), per-deal monitor and reporter, unit-aware UI | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures |
+| 3 | **On-chain run:** review window with tests (**done**), deploy script (**done**, §7.3), reporter (**done**, §7.4), Sandy end to end (**done**), scheduled monitor, unit-aware UI | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures (**all pass**, `sandy_e2e.py`) |
 | 4 | **Second data source** | It ships with a product file and adapter only, and no core changes |
 | 5 | Structuring agent | It drafts a valid MTA spec from a plain-English brief |
 | 6 | Base Sepolia, then the approvals queue in `plans/noaa-water-level/README.md` | One full deal on testnet |
@@ -227,6 +227,37 @@ python3 -m pytest "DEAL 011/test_deploy.py"                                  # i
 It deploys `ApiTrigger` (valuePath = spec hash, units `ratio_1e9`, `max_report_age` converted from days) and `CatBond` (threshold 1e9, review window from the spec) through the generic `script/DeployDeal.s.sol`. On a local chain with `"token": null` it also deploys a test RDX and funds `local_fund`. It then reads every constructor value back from the chain and stops on any difference, and writes `deployments/<chain id>/<deal id>.json` with the addresses and the exact spec for the reporter. Only chain 31337 is allowed until phase 6.
 
 Not yet: linking the bond to its `trigger_specs` row in Supabase, which belongs with the approvals queue in phase 6.
+
+### 7.4 Reporting
+
+`report.py` posts one report for a deployed bond. It reads the record from `deploy.py`, evaluates the spec from the bond's `activeStart` to now, saves the evidence file, then calls `postReport(value, monitorRef)`.
+
+```bash
+python3 "DEAL 011/report.py" "DEAL 011/deployments/31337/mta-demo-local.json"            # live, cover period to now
+python3 "DEAL 011/report.py" <record> --dry-run                                           # evaluate and save, post nothing
+python3 "DEAL 011/report.py" <record> --correct "reason"                                  # post a lower value (a correction)
+python3 "DEAL 011/report.py" --verify "DEAL 011/evidence/31337/<deal>/<ref>.json"         # anyone can re-check a report
+python3 "DEAL 011/sandy_e2e.py"                                                           # the five scenarios below
+```
+
+- **The evidence file** holds the spec, the period, every reading used, the per-leg peaks and scores, the value, where the readings came from, and any correction reason. `monitorRef` is the SHA-256 of the file in canonical JSON, and the file is saved before posting, so every on-chain report has its file. `--verify` recomputes the hash and the value from the file alone; changing one reading fails it.
+- **It refuses to post** if the record's spec doesn't hash to the trigger's on-chain `valuePath`, if the signer isn't the trigger's reporter, if the bond isn't Active or in review, or if any source can't be read in full (an unreachable API is never "no event").
+- **Lowering a report needs `--correct "reason"`.** That is how the company corrects a review, so every reversal carries a reason.
+- **Only a local chain** may replay another period (`--from`/`--to`) or read a fixture file. The evidence file records both. On any other chain the period is always the bond's own cover period.
+
+**Sandy end to end** (`sandy_e2e.py`, also run by `test_report.py`) starts a throwaway anvil and deploys a bond for each scenario, using real NOAA readings in `fixtures/` (Sandy 2012 and a calm week in June 2013):
+
+| Scenario | Result |
+|---|---|
+| Sandy pays after review | Value `1102583333`. A stranger starts the review, no money moves, the company confirms, the sponsor gets 1,000,000 RDX and the investor the full 50,000 RDX coupon |
+| A correction returns to Active | A lower report without a reason is refused. With a reason it posts `532250000`; `settle()` then refuses and `clearReview()` returns the bond to Active |
+| An ignored review still pays | Finalizing is refused on day 44. After 45 days of company silence a stranger finalizes and the sponsor is paid |
+| A calm term matures | A review can't start. At maturity the investor withdraws 1,050,000 RDX |
+| An unreadable source posts nothing | With water-level-api unreachable the reporter stops; the report count is unchanged |
+
+Run live against water-level-api, the same Sandy period gives the same `1102583333`.
+
+**Not built yet:** something that runs `report.py` on a schedule. Reports go stale after `max_report_age` (2 days for NOAA), and `markMatured()` needs a fresh one, so each live bond needs a report at least daily. That is the per-deal monitor.
 
 ## 8. Decisions
 
