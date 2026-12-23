@@ -1,0 +1,17 @@
+{
+  "deal_id": "mta-demo-local",
+  "spec": "../specs/mta-demo.v1.json",
+  "spec_hash": "3497d22db290fd528f3b61442c20f1752013551852c55c1d47c729c5eccf8cfa",
+  "seller_name": "NYC surge demo",
+  "sponsor": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+  "company": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+  "token": null,
+  "coupon_bps": 500,
+  "coverage": 1000000,
+  "min_investment": 50000,
+  "subscription_days": 1,
+  "term_days": 365,
+  "exposure": [{ "region": "US", "pct": 100 }],
+  "local_fund": ["0x70997970C51812dc3A010C7d01b50e0d17dc79C8", "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"],
+  "local_fund_amount": 10000000
+}

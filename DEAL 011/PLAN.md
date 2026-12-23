@@ -1,6 +1,6 @@
 # DEAL 011: API-based deals, anchored on NOAA
 
-Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** Phase 3 has started: the review window is in this folder's `CatBond.sol`. Written 2026-12-15. The contracts in this folder are copies of DEAL 000 plus the review window (§4.1); DEAL 000 itself is unchanged. Edit the decisions in §8 inline.
+Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** Phase 3 is under way: the review window and the deploy script are built. Written 2026-12-15. DEAL 011 is its own bond type, separate from DEAL 000: its contracts started as copies and now add the review window (§4.1) and `ApiTrigger`. DEAL 000 is unchanged. EVM only for now. Edit the decisions in §8 inline.
 
 ## 1. The anchor thesis
 
@@ -90,7 +90,7 @@ The trigger contract stays as it is. It holds one number and the bond checks `va
 | Report `monitorRef` | SHA-256 of the evidence file: readings, per-leg results, spec hash | Which readings produced this number |
 | Trigger `endpointHash` | Hash of NOAA's public URL, not our localhost API | Anyone can check against the source |
 
-The 64-character hash exactly fits Solana's `value_path` limit, so the same approach ports to DEAL001.
+The 64-character hash also fits Solana's `value_path` limit, if this deal type ever moves there. For now it is EVM only.
 
 The evidence file holds a hash of each gauge's readings, so phase 3 must also store the readings themselves.
 
@@ -119,7 +119,7 @@ As built (`src/catbond/CatBond.sol`, tests in `test/ReviewWindow.t.sol`):
 - `clearReview()` needs a report newer than the one that started the review, below the threshold, before the deadline.
 - Investors can keep claiming vested coupon while the bond is in review.
 
-This only touches `CatBond.sol`, and only the DEAL 011 copy. DEAL 000 and live bonds do not change. The Solana program needs the same change before this deal type launches there.
+This only touches `CatBond.sol`, and only the DEAL 011 copy. DEAL 000 and live bonds do not change: they stay a separate bond type. No Solana version for now.
 
 ## 5. What changed from `plans/noaa-water-level/spec.md`
 
@@ -168,14 +168,14 @@ Each phase ends with something we can check.
 | 0 | `DEAL 011/` with copied contracts | **Done.** 57 of 57 tests pass, files identical to DEAL 000 |
 | 1 | **Core:** spec validator and hash, evaluator, NOAA product file and adapter, replay | **Done.** Replaying Sandy gives `1102583333`; the table in §5 is reproduced |
 | 2 | **Structuring dashboard** (§7.1) | **Built.** Saving drafts needs the `trigger_specs` migration run in Supabase |
-| 3 | **On-chain run:** review window with tests (**done**, 78 of 78 tests pass), DEAL 011 deploy script, per-deal monitor and reporter, unit-aware UI | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures |
+| 3 | **On-chain run:** review window with tests (**done**, 78 of 78 tests pass), DEAL 011 deploy script (**done**, §7.3), per-deal monitor and reporter, unit-aware UI | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures |
 | 4 | **Second data source** | It ships with a product file and adapter only, and no core changes |
 | 5 | Structuring agent | It drafts a valid MTA spec from a plain-English brief |
 | 6 | Base Sepolia, then the approvals queue in `plans/noaa-water-level/README.md` | One full deal on testnet |
 
 Phase 4 is the real test of the thesis, so the second source should be **a different kind of risk, not more water gauges**. Weather-station temperature is the best candidate: it is public, and it is the first building block for a data center cooling deal. USGS gauges can come later if a sponsor needs them.
 
-**Where code goes:** the core goes in `ui/api/` beside `_triggers.py`, because the deployed site can only reach that folder and the monitor already imports from it. `DEAL 011/` holds only this deal's contracts, scripts and specs. `run.sh` was not copied: it calls `api/deploy_deal.py`, which always deploys DEAL 000. Phase 3 fixes that.
+**Where code goes:** the core goes in `ui/api/` beside `_triggers.py`, because the deployed site can only reach that folder and the monitor already imports from it. `DEAL 011/` holds only this deal's contracts, scripts and specs. `run.sh` was not copied: it calls `api/deploy_deal.py`, which always deploys DEAL 000. DEAL 011 has its own `deploy.py` (§7.3).
 
 ### 7.1 Dashboard, first version
 
@@ -213,6 +213,21 @@ python3 -m pytest ui/api/test_structuring.py
 
 The dashboard replays from saved history (`_history.py`), fetched once a day per station, so changes show in about a second. Settlement always reads the source directly.
 
+### 7.3 Deploying a deal
+
+A **deal file** (`deals/*.json`) names a spec, pins its hash, and gives the money terms: sponsor, company, token, coupon, coverage, minimum, subscription and term in days, exposure. `deploy.py` refuses it if the spec is invalid or no longer matches the pinned hash, so only a reviewed spec can be deployed. The review window comes from the spec, not the deal file, because it is part of what investors buy.
+
+```bash
+python3 "DEAL 011/deploy.py" "DEAL 011/deals/mta-demo.local.json" --check   # validate and print, no chain
+anvil &
+python3 "DEAL 011/deploy.py" "DEAL 011/deals/mta-demo.local.json"           # deploy, verify, write the record
+python3 -m pytest "DEAL 011/test_deploy.py"                                  # includes two runs on a throwaway anvil
+```
+
+It deploys `ApiTrigger` (valuePath = spec hash, units `ratio_1e9`, `max_report_age` converted from days) and `CatBond` (threshold 1e9, review window from the spec) through the generic `script/DeployDeal.s.sol`. On a local chain with `"token": null` it also deploys a test RDX and funds `local_fund`. It then reads every constructor value back from the chain and stops on any difference, and writes `deployments/<chain id>/<deal id>.json` with the addresses and the exact spec for the reporter. Only chain 31337 is allowed until phase 6.
+
+Not yet: linking the bond to its `trigger_specs` row in Supabase, which belongs with the approvals queue in phase 6.
+
 ## 8. Decisions
 
 **Decided (2026-12-15)**
@@ -224,6 +239,8 @@ The dashboard replays from saved history (`_history.py`), fetched once a day per
 | When does cover start? | Immediately, when the bond goes Active |
 | How closely do we follow the MTA deal? | It is the showcase. Keep the core general |
 | How often should the example pay? | Rarely. Keep 8 ft / 12 ft |
+| How does DEAL 011 relate to DEAL 000? | Separate bond types. DEAL 000 is not changed to match (2026-12-23) |
+| Which chains? | EVM only for now; no Solana port (2026-12-23) |
 
 **Still my defaults, change any of them here**
 

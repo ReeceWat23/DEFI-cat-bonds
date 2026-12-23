@@ -1,0 +1,355 @@
+"""Deploy one DEAL 011 (API-based) bond from a deal file.
+
+A deal file names the trigger spec and pins its hash, then gives the money
+terms (who, how much, how long). This script:
+
+  1. Validates the spec as a new deal and checks its hash matches the pin, so
+     only the spec that was reviewed can be deployed.
+  2. Works out every constructor value: the trigger's valuePath is the spec
+     hash, the bond's threshold is 1e9, max_report_age and review_window_days
+     become seconds.
+  3. Runs script/DeployDeal.s.sol with those values.
+  4. Reads every value back from the chain and stops if one differs. A
+     receipt proves a transaction happened, not that it set what we meant.
+  5. Writes deployments/<chain id>/<deal id>.json, which the reporter reads.
+
+Usage (from the repo root, with anvil running on 127.0.0.1:8545):
+    python3 "DEAL 011/deploy.py" "DEAL 011/deals/mta-demo.local.json"
+    python3 "DEAL 011/deploy.py" <deal.json> --check     # validate and print, no chain
+
+Only a local chain (31337) is allowed for now. Base Sepolia is phase 6.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from decimal import Decimal, InvalidOperation
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "ui", "api"))
+import _spec  # noqa: E402
+
+THRESHOLD = 10**9                     # 1.0 as a 1e9 ratio: every DEAL 011 bond
+UNITS = "ratio_1e9"                   # set by ApiTrigger
+DAY = 86_400
+ALLOWED_CHAINS = {31337: "local anvil"}
+DEFAULT_RPC = "http://127.0.0.1:8545"
+# Anvil's first default account. Only ever used on chain 31337.
+ANVIL_PK = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+
+_ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
+_DEAL_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+_FIELDS = {
+    "deal_id", "spec", "spec_hash", "seller_name", "sponsor", "company", "reporter",
+    "token", "token_decimals", "coupon_bps", "coverage", "min_investment",
+    "subscription_days", "term_days", "exposure", "local_fund", "local_fund_amount",
+}
+_REQUIRED = {
+    "deal_id", "spec", "spec_hash", "seller_name", "sponsor", "company",
+    "coupon_bps", "coverage", "min_investment", "subscription_days", "term_days",
+}
+# Set by this script; never inherited from the caller's shell.
+_ENV_KEYS = {
+    "SPONSOR", "COMPANY", "REPORTER", "TOKEN", "COUPON_BPS", "COVERAGE", "MIN_INVEST",
+    "SUB_DURATION", "TERM_DURATION", "REVIEW_WINDOW", "SELLER_NAME", "DEAL_ID",
+    "SPEC_HASH", "PRODUCT_ID", "PRODUCT_VERSION", "MAX_REPORT_AGE", "ENDPOINT",
+    "EXPOSURE_REGIONS", "EXPOSURE_PCTS", "LOCAL_FUND", "LOCAL_FUND_AMOUNT",
+}
+
+
+class DealError(ValueError):
+    def __init__(self, errors: list[str]):
+        super().__init__("; ".join(errors))
+        self.errors = errors
+
+
+# ── reading and checking a deal file ─────────────────────────────────────────
+
+def load(deal_path: str) -> tuple[dict, dict]:
+    """(deal, spec). The spec path in the deal file is relative to the deal file."""
+    with open(deal_path) as f:
+        deal = json.load(f)
+    if not isinstance(deal, dict) or not isinstance(deal.get("spec"), str):
+        raise DealError(["deal file must be an object with a \"spec\" path"])
+    spec_path = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(deal_path)), deal["spec"]))
+    with open(spec_path) as f:
+        spec = _spec.parse(f.read())
+    return deal, spec
+
+
+def _whole(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _seconds(days) -> int | None:
+    """Days as whole seconds, or None if it isn't a positive number that lands on a second."""
+    if isinstance(days, bool) or not isinstance(days, (int, float, str)):
+        return None
+    try:
+        s = Decimal(str(days)) * DAY
+    except InvalidOperation:
+        return None
+    return int(s) if s > 0 and s == s.to_integral_value() else None
+
+
+def check(deal: dict, spec: dict) -> list[str]:
+    """Every problem with the deal, as readable text. Empty means it can deploy."""
+    errors = [f"spec: {e}" for e in _spec.validate(spec, new_deal=True)]
+    unknown = set(deal) - _FIELDS
+    if unknown:
+        errors.append(f"unknown fields: {', '.join(sorted(unknown))}")
+    missing = _REQUIRED - set(deal)
+    if missing:
+        errors.append(f"missing fields: {', '.join(sorted(missing))}")
+        return errors
+
+    if not errors:
+        actual = _spec.spec_hash(spec)
+        if deal["spec_hash"] != actual:
+            errors.append(f"spec_hash: the deal pins {deal['spec_hash']!r} but the spec hashes to {actual!r}. "
+                          "The spec changed since it was pinned; review it and update the pin")
+
+    if not (isinstance(deal["deal_id"], str) and _DEAL_ID.fullmatch(deal["deal_id"])):
+        errors.append("deal_id: lowercase letters, digits and dashes, up to 64")
+    if not (isinstance(deal["seller_name"], str) and 0 < len(deal["seller_name"]) <= 80):
+        errors.append("seller_name: 1 to 80 characters")
+    for k in ("sponsor", "company", "reporter", "token"):
+        v = deal.get(k)
+        if v is not None and not (isinstance(v, str) and _ADDRESS.fullmatch(v)):
+            errors.append(f"{k}: not an address")
+    if isinstance(deal["sponsor"], str) and deal["sponsor"].lower() == str(deal["company"]).lower():
+        errors.append("sponsor and company must be different wallets")
+
+    decimals = deal.get("token_decimals", 6)
+    if not (_whole(decimals) and 0 <= decimals <= 18):
+        errors.append("token_decimals: whole number 0 to 18")
+    if not (_whole(deal["coupon_bps"]) and 1 <= deal["coupon_bps"] <= 10_000):
+        errors.append("coupon_bps: whole number 1 to 10000")
+    for k in ("coverage", "min_investment"):
+        if not (_whole(deal[k]) and deal[k] > 0):
+            errors.append(f"{k}: whole tokens, above 0")
+    if _whole(deal["coverage"]) and _whole(deal["min_investment"]) and deal["min_investment"] > deal["coverage"]:
+        errors.append("min_investment: can't be more than coverage")
+    for k in ("subscription_days", "term_days"):
+        if _seconds(deal[k]) is None:
+            errors.append(f"{k}: a positive number of days that lands on a whole second")
+
+    exposure = deal.get("exposure", [])
+    if not isinstance(exposure, list) or not all(
+            isinstance(e, dict) and set(e) == {"region", "pct"}
+            and isinstance(e["region"], str) and e["region"] and "," not in e["region"]
+            and _whole(e["pct"]) and 0 <= e["pct"] <= 100 for e in exposure):
+        errors.append("exposure: a list of {region, pct}, pct 0 to 100, no commas in region")
+    elif sum(e["pct"] for e in exposure) > 100:
+        errors.append("exposure: percentages add up to more than 100")
+
+    if deal.get("token") is not None and ("local_fund" in deal or "local_fund_amount" in deal):
+        errors.append("local_fund only applies when token is null (a local test token)")
+    fund = deal.get("local_fund", [])
+    if not (isinstance(fund, list) and all(isinstance(a, str) and _ADDRESS.fullmatch(a) for a in fund)):
+        errors.append("local_fund: a list of addresses")
+    if "local_fund_amount" in deal and not (_whole(deal["local_fund_amount"]) and deal["local_fund_amount"] >= 0):
+        errors.append("local_fund_amount: whole tokens")
+    return errors
+
+
+def plan(deal: dict, spec: dict) -> dict:
+    """Everything the deploy sets, keyed by the script's environment names.
+    Raises DealError if the deal can't deploy."""
+    errors = check(deal, spec)
+    if errors:
+        raise DealError(errors)
+    product = _spec.get_product(spec["product"]["id"], spec["product"]["version"])
+    unit = 10 ** deal.get("token_decimals", 6)
+    env = {
+        "SPONSOR": deal["sponsor"],
+        "COMPANY": deal["company"],
+        "REPORTER": deal.get("reporter") or deal["company"],
+        "COUPON_BPS": str(deal["coupon_bps"]),
+        "COVERAGE": str(deal["coverage"] * unit),
+        "MIN_INVEST": str(deal["min_investment"] * unit),
+        "SUB_DURATION": str(_seconds(deal["subscription_days"])),
+        "TERM_DURATION": str(_seconds(deal["term_days"])),
+        "REVIEW_WINDOW": str(spec["rules"]["review_window_days"] * DAY),
+        "SELLER_NAME": deal["seller_name"],
+        "DEAL_ID": deal["deal_id"],
+        "SPEC_HASH": _spec.spec_hash(spec),
+        "PRODUCT_ID": product["product_id"],
+        "PRODUCT_VERSION": str(product["version"]),
+        "MAX_REPORT_AGE": str(product["max_report_age"] * DAY),   # product files count days
+        "ENDPOINT": product["source_url"],
+    }
+    if deal.get("token"):
+        env["TOKEN"] = deal["token"]
+    else:
+        if deal.get("local_fund"):
+            env["LOCAL_FUND"] = ",".join(deal["local_fund"])
+        env["LOCAL_FUND_AMOUNT"] = str(deal.get("local_fund_amount", 0) * unit)
+    exposure = deal.get("exposure", [])
+    if exposure:
+        env["EXPOSURE_REGIONS"] = ",".join(e["region"] for e in exposure)
+        env["EXPOSURE_PCTS"] = ",".join(str(e["pct"]) for e in exposure)
+    return env
+
+
+# ── the chain ────────────────────────────────────────────────────────────────
+
+def _cast(*args: str, rpc: str | None = None) -> str:
+    cmd = ["cast", *args] + (["--rpc-url", rpc] if rpc else [])
+    out = subprocess.run(cmd, capture_output=True, text=True)
+    if out.returncode != 0:
+        raise RuntimeError(f"cast {' '.join(args)} failed: {out.stderr.strip()}")
+    return out.stdout.strip()
+
+
+def call(address: str, signature: str, rpc: str) -> list:
+    return json.loads(_cast("call", address, signature, "--json", rpc=rpc))
+
+
+def chain_id(rpc: str) -> int:
+    return int(_cast("chain-id", rpc=rpc))
+
+
+def run_forge(env_values: dict, rpc: str, private_key: str) -> None:
+    env = {k: v for k, v in os.environ.items() if k not in _ENV_KEYS}
+    env.update(env_values)
+    cmd = ["forge", "script", "script/DeployDeal.s.sol:DeployDeal",
+           "--rpc-url", rpc, "--broadcast", "--private-key", private_key, "-v"]
+    subprocess.run(cmd, cwd=HERE, env=env, check=True)
+
+
+def created(chain: int) -> dict[str, str]:
+    """Contract name -> address, from Foundry's record of the run just made."""
+    path = os.path.join(HERE, "broadcast", "DeployDeal.s.sol", str(chain), "run-latest.json")
+    with open(path) as f:
+        txs = json.load(f)["transactions"]
+    return {tx["contractName"]: tx["contractAddress"] for tx in txs if tx.get("transactionType") == "CREATE"}
+
+
+def verify(bond: str, trigger: str, env: dict, rpc: str) -> list[str]:
+    """Every on-chain value that differs from the plan. Empty means it matches."""
+    def same(a, b):
+        return str(a).lower() == str(b).lower()
+
+    problems = []
+    product_id, version, value_path, units, max_age, endpoint_hash = call(
+        trigger, "productConfig()(string,uint256,string,string,uint256,bytes32)", rpc)
+    want_endpoint = _cast("keccak", env["ENDPOINT"])
+    checks = [
+        ("trigger productId", product_id, env["PRODUCT_ID"]),
+        ("trigger version", version, env["PRODUCT_VERSION"]),
+        ("trigger valuePath (spec hash)", value_path, env["SPEC_HASH"]),
+        ("trigger units", units, UNITS),
+        ("trigger maxReportAge", max_age, env["MAX_REPORT_AGE"]),
+        ("trigger endpointHash", endpoint_hash, want_endpoint),
+        ("trigger owner", call(trigger, "owner()(address)", rpc)[0], env["COMPANY"]),
+        ("trigger reporter", call(trigger, "reporter()(address)", rpc)[0], env["REPORTER"]),
+        ("trigger reportCount", call(trigger, "reportCount()(uint256)", rpc)[0], "0"),
+    ]
+    for label, sig, want in [
+        ("bond trigger", "trigger()(address)", trigger),
+        ("bond threshold", "threshold()(uint256)", str(THRESHOLD)),
+        ("bond reviewWindow", "reviewWindow()(uint256)", env["REVIEW_WINDOW"]),
+        ("bond sponsor", "sponsor()(address)", env["SPONSOR"]),
+        ("bond companyWallet", "companyWallet()(address)", env["COMPANY"]),
+        ("bond couponRateBps", "couponRateBps()(uint16)", env["COUPON_BPS"]),
+        ("bond coverageAmount", "coverageAmount()(uint256)", env["COVERAGE"]),
+        ("bond minInvestment", "minInvestment()(uint256)", env["MIN_INVEST"]),
+        ("bond subscriptionDuration", "subscriptionDuration()(uint256)", env["SUB_DURATION"]),
+        ("bond termDuration", "termDuration()(uint256)", env["TERM_DURATION"]),
+        ("bond dealId", "dealId()(string)", env["DEAL_ID"]),
+        ("bond sellerName", "sellerName()(string)", env["SELLER_NAME"]),
+        ("bond status (Funding)", "status()(uint8)", "0"),
+    ]:
+        checks.append((label, call(bond, sig, rpc)[0], want))
+    if "TOKEN" in env:
+        checks.append(("bond token", call(bond, "usdc()(address)", rpc)[0], env["TOKEN"]))
+    for label, got, want in checks:
+        if not same(got, want):
+            problems.append(f"{label}: chain has {got!r}, expected {want!r}")
+    return problems
+
+
+def deploy(deal_path: str, rpc: str = DEFAULT_RPC, private_key: str | None = None,
+           out_dir: str | None = None) -> dict:
+    """Deploy, verify and write the record. Returns the record."""
+    deal, spec = load(deal_path)
+    env = plan(deal, spec)
+
+    chain = chain_id(rpc)
+    if chain not in ALLOWED_CHAINS:
+        raise SystemExit(f"chain {chain} isn't allowed yet; only {ALLOWED_CHAINS} (Base Sepolia is phase 6)")
+    key = private_key or os.environ.get("DEPLOYER_PK") or (ANVIL_PK if chain == 31337 else None)
+    if not key:
+        raise SystemExit("set DEPLOYER_PK")
+
+    run_forge(env, rpc, key)
+    made = created(chain)
+    bond, trigger = made["CatBond"], made["ApiTrigger"]
+    token = env.get("TOKEN") or made["RDX"]
+
+    problems = verify(bond, trigger, env, rpc)
+    if problems:
+        raise SystemExit("VERIFICATION FAILED:\n  " + "\n  ".join(problems))
+
+    record = {
+        "deal_id": deal["deal_id"],
+        "chain_id": chain,
+        "bond": bond,
+        "trigger": trigger,
+        "token": token,
+        "token_decimals": deal.get("token_decimals", 6),
+        "spec_hash": env["SPEC_HASH"],
+        "spec": spec,                       # the exact terms, so the reporter never re-reads a file that may change
+        "threshold": THRESHOLD,
+        "review_window_seconds": int(env["REVIEW_WINDOW"]),
+        "max_report_age_seconds": int(env["MAX_REPORT_AGE"]),
+        "endpoint": env["ENDPOINT"],
+        "sponsor": env["SPONSOR"],
+        "company": env["COMPANY"],
+        "reporter": env["REPORTER"],
+        "deployed_block": int(_cast("block-number", rpc=rpc)),
+    }
+    out_dir = out_dir or os.path.join(HERE, "deployments", str(chain))
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, f"{deal['deal_id']}.json")
+    with open(path, "w") as f:
+        json.dump(record, f, indent=2)
+        f.write("\n")
+    record["record_path"] = path
+    return record
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("deal", help="deal file, e.g. DEAL 011/deals/mta-demo.local.json")
+    ap.add_argument("--rpc", default=DEFAULT_RPC)
+    ap.add_argument("--check", action="store_true", help="validate and print the plan; touch no chain")
+    args = ap.parse_args(argv)
+
+    try:
+        deal, spec = load(args.deal)
+        env = plan(deal, spec)
+    except (DealError, _spec.SpecError) as e:
+        raise SystemExit("can't deploy:\n  " + "\n  ".join(e.errors))
+
+    if args.check:
+        print(json.dumps(env, indent=2))
+        print(f"\nOK: {deal['deal_id']} is ready to deploy (spec {env['SPEC_HASH'][:12]}…)")
+        return
+
+    record = deploy(args.deal, rpc=args.rpc)
+    print(f"\nVerified on chain {record['chain_id']}: every constructor value matches the plan.")
+    print(f"  bond     {record['bond']}")
+    print(f"  trigger  {record['trigger']}  (valuePath = spec {record['spec_hash'][:12]}…)")
+    print(f"  token    {record['token']}")
+    print(f"  record   {os.path.relpath(record['record_path'])}")
+
+
+if __name__ == "__main__":
+    main()
