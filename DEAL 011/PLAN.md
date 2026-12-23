@@ -1,6 +1,6 @@
 # DEAL 011: API-based deals, anchored on NOAA
 
-Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** On-chain run next. Written 2026-12-15. The contracts in this folder are unmodified copies of DEAL 000 for now; phase 3 adds the review window (§4.1). Edit the decisions in §8 inline.
+Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** Phase 3 has started: the review window is in this folder's `CatBond.sol`. Written 2026-12-15. The contracts in this folder are copies of DEAL 000 plus the review window (§4.1); DEAL 000 itself is unchanged. Edit the decisions in §8 inline.
 
 ## 1. The anchor thesis
 
@@ -106,9 +106,18 @@ Active ── threshold crossed ──► In review ── confirmed, or window 
 1. **Start:** anyone can call `startReview()` once the latest report is at or above the threshold. The bond records that report and the review deadline.
 2. **Confirm:** the company calls `settle()` at any point in the window and the sponsor is paid. If the data is clear, this can be the same day.
 3. **Correct:** if the readings were wrong, the company posts a corrected report with its evidence, then calls `clearReview()`. The bond only returns to Active if the new report is below the threshold. There is no way to simply say no, so every reversal leaves a public record.
-4. **No answer:** once the window ends, anyone can finalize on the latest report, even if it is older than `max_report_age`. Company silence cannot freeze a payout.
+4. **No answer:** once the window ends, anyone can call `finalizeReview()`, which decides on the latest report, even if it is older than `max_report_age`: at or above the threshold pays the sponsor, a corrected report below it returns the bond to Active. Company silence cannot freeze a payout.
 
 The window length is `review_window_days` in the spec: editable from 1 to 365 days while the deal is a draft, then fixed at deploy so nobody can change it on investors. The default is 45 days, because NOAA takes about a month to verify readings. A bond in review cannot be marked matured. Bonds that never cross the threshold are unaffected.
+
+As built (`src/catbond/CatBond.sol`, tests in `test/ReviewWindow.t.sol`):
+
+- `InReview` is added at the end of `Status`, so 0 to 4 keep their meaning for the UI.
+- The constructor takes `_reviewWindow` in seconds, after `_termDuration`, and rejects anything outside 1 to 365 days.
+- `review()` returns the report that started the review (value and time), when it started, and the deadline.
+- The company can still call `settle()` straight from Active on a fresh crossing report: a review confirmed on the spot. From review, `settle()` refuses if the latest report has been corrected below the threshold.
+- `clearReview()` needs a report newer than the one that started the review, below the threshold, before the deadline.
+- Investors can keep claiming vested coupon while the bond is in review.
 
 This only touches `CatBond.sol`, and only the DEAL 011 copy. DEAL 000 and live bonds do not change. The Solana program needs the same change before this deal type launches there.
 
@@ -159,7 +168,7 @@ Each phase ends with something we can check.
 | 0 | `DEAL 011/` with copied contracts | **Done.** 57 of 57 tests pass, files identical to DEAL 000 |
 | 1 | **Core:** spec validator and hash, evaluator, NOAA product file and adapter, replay | **Done.** Replaying Sandy gives `1102583333`; the table in §5 is reproduced |
 | 2 | **Structuring dashboard** (§7.1) | **Built.** Saving drafts needs the `trigger_specs` migration run in Supabase |
-| 3 | **On-chain run:** review window with tests, DEAL 011 deploy script, per-deal monitor and reporter, unit-aware UI | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures |
+| 3 | **On-chain run:** review window with tests (**done**, 78 of 78 tests pass), DEAL 011 deploy script, per-deal monitor and reporter, unit-aware UI | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures |
 | 4 | **Second data source** | It ships with a product file and adapter only, and no core changes |
 | 5 | Structuring agent | It drafts a valid MTA spec from a plain-English brief |
 | 6 | Base Sepolia, then the approvals queue in `plans/noaa-water-level/README.md` | One full deal on testnet |

@@ -5,6 +5,9 @@ import "forge-std/Test.sol";
 import "catbond/CatBond.sol";
 import "catbond/TriggerBase.sol";
 
+/// @dev Review window used by every bond in this file unless a test says otherwise.
+uint256 constant REVIEW_WINDOW = 45 days;
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Minimal ERC-20 mock — no dependency on OZ in the test itself.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -115,7 +118,7 @@ contract CatBondTest is Test {
             COVERAGE,
             MIN_INVEST,
             SUB_DURATION,
-            TERM_DURATION,
+            TERM_DURATION, REVIEW_WINDOW,
             "Test Seller",
             "test-deal-id",
             new CatBond.ExposureRegion[](0)
@@ -591,7 +594,7 @@ contract CatBondTest is Test {
         TestTrigger bigTrig = new TestTrigger(companyWallet);
         CatBond bigBond = new CatBond(
             sponsor, companyWallet, address(bigTrig), THRESHOLD, address(bigUsdc),
-            uint16(COUPON_BPS), bigCoverage, MIN_INVEST, SUB_DURATION, TERM_DURATION,
+            uint16(COUPON_BPS), bigCoverage, MIN_INVEST, SUB_DURATION, TERM_DURATION, REVIEW_WINDOW,
             "Test Seller", "test-deal-id", new CatBond.ExposureRegion[](0)
         );
 
@@ -687,7 +690,7 @@ contract CatBondTest is Test {
             principal,   // $25k coverage — one investor fills it exactly
             principal,   // $25k minimum
             1,           // 1-second subscription window
-            TERM_DURATION,
+            TERM_DURATION, REVIEW_WINDOW,
             "Test Seller",
             "test-deal-id",
             new CatBond.ExposureRegion[](0)
@@ -845,7 +848,7 @@ contract TriggerValidationTest is Test {
     function _deployWithTrigger(address triggerAddr, address usdc) internal {
         new CatBond(
             sponsor, companyWallet, triggerAddr, 1, usdc,
-            uint16(500), 50_000e6, 25_000e6, 7 days, 30 days,
+            uint16(500), 50_000e6, 25_000e6, 7 days, 30 days, REVIEW_WINDOW,
             "Test Seller", "test-deal-id", new CatBond.ExposureRegion[](0)
         );
     }
@@ -889,7 +892,7 @@ contract EarlyTriggerGuardTest is Test {
     function _deployAndFundToSubscriptionClose(MockUSDC usdc, TestTrigger trig) internal returns (CatBond) {
         CatBond bond = new CatBond(
             sponsor, companyWallet, address(trig), THRESHOLD, address(usdc),
-            uint16(500), 50_000e6, 25_000e6, 7 days, 30 days,
+            uint16(500), 50_000e6, 25_000e6, 7 days, 30 days, REVIEW_WINDOW,
             "Test Seller", "test-deal-id", new CatBond.ExposureRegion[](0)
         );
 
@@ -1057,7 +1060,7 @@ contract TriggerReportTest is Test {
 
         bond = new CatBond(
             address(this), address(this), address(trig), BOND_THRESHOLD, address(usdc),
-            uint16(500), 75_000e6, 25_000e6, 1, 30 days,
+            uint16(500), 75_000e6, 25_000e6, 1, 30 days, REVIEW_WINDOW,
             "Test Seller", "test-deal-id", new CatBond.ExposureRegion[](0)
         );
 
@@ -1130,7 +1133,7 @@ contract TriggerReportTest is Test {
 
         CatBond bond = new CatBond(
             address(this), address(this), address(trig), BOND_THRESHOLD, address(usdc),
-            uint16(500), 75_000e6, 25_000e6, 1, 30 days,
+            uint16(500), 75_000e6, 25_000e6, 1, 30 days, REVIEW_WINDOW,
             "Test Seller", "test-deal-id", new CatBond.ExposureRegion[](0)
         );
 
@@ -1186,7 +1189,7 @@ contract SellerInfoTest is Test {
 
         bond = new CatBond(
             sponsor, companyWallet, address(trig), 1, address(usdc),
-            uint16(500), 50_000e6, 25_000e6, 7 days, 30 days,
+            uint16(500), 50_000e6, 25_000e6, 7 days, 30 days, REVIEW_WINDOW,
             "Raydion", "deal-abc-123", exposure
         );
     }
@@ -1210,7 +1213,7 @@ contract SellerInfoTest is Test {
         TestTrigger trig2 = new TestTrigger(companyWallet);
         CatBond noExposureBond = new CatBond(
             sponsor, companyWallet, address(trig2), 1, address(usdc2),
-            uint16(500), 50_000e6, 25_000e6, 7 days, 30 days,
+            uint16(500), 50_000e6, 25_000e6, 7 days, 30 days, REVIEW_WINDOW,
             "Raydion", "deal-abc-123", new CatBond.ExposureRegion[](0)
         );
         assertEq(noExposureBond.getExposure().length, 0);

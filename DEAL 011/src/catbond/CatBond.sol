@@ -20,6 +20,13 @@ import "./ITrigger.sol";
 ///   - All amounts in USDC (6 decimals). No ETH held.
 ///   - Pull-based payments only. Contract never iterates the investors array.
 ///   - _now() is virtual so a test harness can override it without vm.warp.
+///   - DEAL 011: a crossed trigger first puts the bond in review (InReview) for
+///     reviewWindow seconds, so the company can check the readings by hand. The
+///     company confirms with settle(), or posts a corrected report below the
+///     threshold and calls clearReview(). Once the window ends anyone can call
+///     finalizeReview(), which decides on the latest report: company silence
+///     cannot block a payout, and there is no way to reverse one without a
+///     public corrected report.
 contract CatBond is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -34,7 +41,8 @@ contract CatBond is ReentrancyGuard {
     // Lifecycle enum
     // -------------------------------------------------------------------------
 
-    enum Status { Funding, Subscription, Active, Matured, Triggered }
+    // InReview is last so the existing values (0-4) keep their meaning.
+    enum Status { Funding, Subscription, Active, Matured, Triggered, InReview }
 
     // -------------------------------------------------------------------------
     // Events
@@ -49,6 +57,8 @@ contract CatBond is ReentrancyGuard {
     event Settled(uint256 amountToSponsor, uint256 settlementTime);
     event SellerVerified(bool verified);
     event TriggerChecked(uint256 value, uint256 reportedAt, bool triggered);
+    event ReviewStarted(uint256 value, uint256 reportedAt, uint256 deadline, address startedBy);
+    event ReviewCleared(uint256 correctedValue, uint256 correctedReportedAt);
 
     // -------------------------------------------------------------------------
     // Custom errors
@@ -71,6 +81,10 @@ contract CatBond is ReentrancyGuard {
     error ZeroTrigger();
     error InvalidTrigger();
     error StaleReport();
+    error InvalidReviewWindow();
+    error ReviewWindowOpen();
+    error ReviewWindowClosed();
+    error NoCorrectedReport();
 
     // -------------------------------------------------------------------------
     // Immutable configuration
@@ -87,6 +101,10 @@ contract CatBond is ReentrancyGuard {
     uint256 public immutable minInvestment;
     uint256 public immutable subscriptionDuration;
     uint256 public immutable termDuration;
+    uint256 public immutable reviewWindow;   // seconds; fixed at deploy (spec: rules.review_window_days)
+
+    uint256 public constant MIN_REVIEW_WINDOW = 1 days;
+    uint256 public constant MAX_REVIEW_WINDOW = 365 days;
     uint256 public immutable requiredCouponBudget;
 
     // -------------------------------------------------------------------------
@@ -138,6 +156,17 @@ contract CatBond is ReentrancyGuard {
 
     LastCheck public lastCheck;
 
+    /// @dev The report that started the current review, and when it ends.
+    ///      All zero outside InReview.
+    struct Review {
+        uint256 value;
+        uint256 reportedAt;
+        uint256 startedAt;
+        uint256 deadline;
+    }
+
+    Review public review;
+
     // -------------------------------------------------------------------------
     // Accounting
     // -------------------------------------------------------------------------
@@ -185,6 +214,8 @@ contract CatBond is ReentrancyGuard {
     /// @param _minInvestment     Minimum per-investor deposit (6-decimal units).
     /// @param _subscriptionDuration  Seconds the subscription window stays open after sponsor funds.
     /// @param _termDuration      Seconds from Active start to maturity.
+    /// @param _reviewWindow      Seconds a crossed trigger stays in review before anyone may
+    ///                           finalize it. 1 to 365 days.
     /// @param _sellerName        Seller/sponsor display name (e.g. "Raydion").
     /// @param _dealId            The web2 Deal store's record id for this bond — the bidirectional link.
     /// @param _exposure          Region/percentage breakdown from the workshop's SOV step (e.g. [("US", 72), ("JP", 28)]).
@@ -199,6 +230,7 @@ contract CatBond is ReentrancyGuard {
         uint256  _minInvestment,
         uint256  _subscriptionDuration,
         uint256  _termDuration,
+        uint256  _reviewWindow,
         string memory _sellerName,
         string memory _dealId,
         ExposureRegion[] memory _exposure
@@ -210,6 +242,7 @@ contract CatBond is ReentrancyGuard {
         // by the code-length check above) fails to decode a return value and
         // lands in the catch clause.
         try ITrigger(_trigger).reportCount() returns (uint256) {} catch { revert InvalidTrigger(); }
+        if (_reviewWindow < MIN_REVIEW_WINDOW || _reviewWindow > MAX_REVIEW_WINDOW) revert InvalidReviewWindow();
 
         sponsor              = _sponsor;
         companyWallet        = _companyWallet;
@@ -223,6 +256,7 @@ contract CatBond is ReentrancyGuard {
         minInvestment        = _minInvestment;
         subscriptionDuration = _subscriptionDuration;
         termDuration         = _termDuration;
+        reviewWindow         = _reviewWindow;
 
         for (uint256 i = 0; i < _exposure.length; i++) {
             exposure.push(_exposure[i]);
@@ -343,12 +377,13 @@ contract CatBond is ReentrancyGuard {
     }
 
     /// @notice Investor claims any coupon that has vested since their last claim.
-    ///         Valid in Active and Matured (vesting up to maturity) and Triggered
-    ///         (the full coupon, at once). Matured is allowed so coupon still
+    ///         Valid in Active, InReview and Matured (vesting up to maturity) and
+    ///         Triggered (the full coupon, at once). Matured is allowed so coupon still
     ///         unclaimed when the company calls markMatured() is never stranded;
     ///         withdrawPrincipal() also sweeps it.
     function claimCoupon() external nonReentrant {
-        if (status != Status.Active && status != Status.Matured && status != Status.Triggered) {
+        if (status != Status.Active && status != Status.Matured && status != Status.Triggered
+            && status != Status.InReview) {
             revert WrongStatus(Status.Active, status);
         }
         if (principalOf[msg.sender] == 0) revert NotInvestor();
@@ -419,19 +454,74 @@ contract CatBond is ReentrancyGuard {
         emit PrincipalWithdrawn(msg.sender, principal);
     }
 
-    /// @notice Company wallet confirms trigger has fired and transfers all principal to sponsor.
-    ///         The coupon budget stays, and investors can then claim their full coupon.
-    function settle()
-        external
-        onlyCompanyWallet
-        inStatus(Status.Active)
-        nonReentrant
-    {
-        // checkTrigger() reverts on a stale/missing report — settle()
-        // deliberately does not catch that and fall back to "not
-        // triggered." A missed report must block settlement, full stop.
+    /// @notice Anyone may put the bond in review once a fresh report since
+    ///         commencement is at or above the threshold. Records that report
+    ///         and the deadline; no money moves.
+    function startReview() external inStatus(Status.Active) {
         if (!checkTrigger()) revert TriggerNotFired();
 
+        uint256 deadline = _now() + reviewWindow;
+        review = Review({
+            value:      lastCheck.value,
+            reportedAt: lastCheck.reportedAt,
+            startedAt:  _now(),
+            deadline:   deadline
+        });
+        status = Status.InReview;
+        emit ReviewStarted(lastCheck.value, lastCheck.reportedAt, deadline, msg.sender);
+    }
+
+    /// @notice Company wallet confirms the trigger and pays the sponsor all principal.
+    ///         The coupon budget stays, and investors can then claim their full coupon.
+    ///         From InReview: the latest report must still be at or above the
+    ///         threshold (a correction below it is decided by clearReview or
+    ///         finalizeReview, never paid). From Active: a fresh crossing report
+    ///         is needed, and this is a review confirmed on the spot.
+    function settle() external onlyCompanyWallet nonReentrant {
+        if (status == Status.Active) {
+            // checkTrigger() reverts on a stale/missing report: a missed
+            // report must block settlement, never read as "not triggered."
+            if (!checkTrigger()) revert TriggerNotFired();
+        } else if (status == Status.InReview) {
+            if (trigger.latestReportSince(activeStart).value < threshold) revert TriggerNotFired();
+        } else {
+            revert WrongStatus(Status.InReview, status);
+        }
+        _payout();
+    }
+
+    /// @notice Company wallet returns the bond to Active after posting a
+    ///         corrected report. The latest report must be newer than the one
+    ///         that started the review and below the threshold, so every
+    ///         reversal is backed by a public report. Only inside the window.
+    function clearReview() external onlyCompanyWallet inStatus(Status.InReview) {
+        if (_now() >= review.deadline) revert ReviewWindowClosed();
+        ITrigger.Report memory r = trigger.latestReportSince(activeStart);
+        if (r.reportedAt <= review.reportedAt) revert NoCorrectedReport();
+        if (r.value >= threshold) revert TriggerAlreadyFired();
+        _endReview(r);
+    }
+
+    /// @notice After the window ends, anyone decides the review on the latest
+    ///         report, however old: at or above the threshold pays the sponsor,
+    ///         a corrected report below it returns the bond to Active.
+    function finalizeReview() external inStatus(Status.InReview) nonReentrant {
+        if (_now() < review.deadline) revert ReviewWindowOpen();
+        ITrigger.Report memory r = trigger.latestReportSince(activeStart);
+        if (r.value >= threshold) {
+            _payout();
+        } else {
+            _endReview(r);
+        }
+    }
+
+    function _endReview(ITrigger.Report memory r) internal {
+        delete review;
+        status = Status.Active;
+        emit ReviewCleared(r.value, r.reportedAt);
+    }
+
+    function _payout() internal {
         settlementTime = _now();
         uint256 amount = totalDeposited;
 
