@@ -1,0 +1,20 @@
+{
+  "product_id": "noaa_water_level",
+  "version": 1,
+  "status": "active",
+  "name": "NOAA CO-OPS tide gauge water level",
+  "adapter": "water_level_api",
+  "source_url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter",
+  "auth": null,
+  "max_report_age": 2,
+  "metrics": {
+    "water_level": {
+      "units": "ft_mllw",
+      "units_label": "ft",
+      "description": "Observed water level, feet above mean lower low water (not feet of flooding)",
+      "resolutions": ["6min"],
+      "replay_resolution": "daily"
+    }
+  },
+  "data_source_description": "NOAA tide gauges, read through our water-level-api. Readings arrive as preliminary and are verified by NOAA about a month later. max_report_age is in days, as in api/products."
+}

@@ -25,8 +25,8 @@ function usePrefersReducedMotion() {
 
 const AccordionCtx = createContext(null)
 
-export function Accordion({ children, className = '' }) {
-  const [activeId, setActiveId] = useState(null)
+export function Accordion({ children, className = '', defaultOpen = null }) {
+  const [activeId, setActiveId] = useState(defaultOpen)
   const reducedMotion = usePrefersReducedMotion()
 
   function open(id) {

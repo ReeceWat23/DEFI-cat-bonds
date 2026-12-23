@@ -21,6 +21,13 @@ Routes mirror the local dev server (api/server.py), under /api:
   GET  /api/triggers/canonical?network=           POST /api/triggers/refresh
   POST /api/refresh-all      (admin key: refresh every trigger and bond from the chain)
 
+Structuring dashboard (API-based deals, DEAL 011/PLAN.md):
+  GET  /api/structuring/products                  products and what can be picked in each
+  GET  /api/structuring/history?product=&version=&source=&metric=    yearly peaks
+  POST /api/structuring/validate {text}           POST /api/structuring/replay {spec}
+  GET  /api/structuring/specs                     POST /api/structuring/specs        (admin key)
+  POST /api/structuring/specs/<hash>/decision     (admin key)
+
 No CORS headers: the page and the API share an origin on Vercel. Local dev
 goes through the Vite proxy (vite.config.js), also same-origin.
 
@@ -42,7 +49,12 @@ from flask import Flask, jsonify, request
 
 sys.path.insert(0, os.path.dirname(__file__))
 import _bonds as bonds  # noqa: E402
+import _drafts as drafts  # noqa: E402
+import _history as history  # noqa: E402
 import _onchain as onchain  # noqa: E402
+import _replay  # noqa: E402
+import _sources  # noqa: E402
+import _spec  # noqa: E402
 import _triggers as triggers  # noqa: E402
 
 app = Flask(__name__)
@@ -67,6 +79,16 @@ def _verify_unavailable(e):
 @app.errorhandler(requests.HTTPError)
 def _store_error(e):
     return jsonify({"error": str(e)}), 502
+
+
+@app.errorhandler(_sources.SourceError)
+def _source_error(e):
+    return jsonify({"error": f"couldn't read the data source: {e}"}), 502
+
+
+@app.errorhandler(_spec.SpecError)
+def _spec_error(e):
+    return jsonify({"error": str(e), "errors": e.errors}), 400
 
 
 @app.get(f"{P}/bonds")
@@ -232,7 +254,7 @@ def _admin_key_error():
     """None if the request carries the admin key, else the response to return."""
     expected = os.environ.get("ADMIN_API_KEY", "").strip()
     if not expected:
-        return jsonify({"error": "saving triggers is off: ADMIN_API_KEY isn't set on the server"}), 503
+        return jsonify({"error": "this is switched off: ADMIN_API_KEY isn't set on the server"}), 503
     given = request.headers.get("X-Admin-Key", "").strip()
     if not hmac.compare_digest(given.encode(), expected.encode()):
         return jsonify({"error": "wrong or missing admin key"}), 401
@@ -306,6 +328,90 @@ def refresh_trigger():
     except triggers.TriggerNotFound as e:
         return jsonify({"error": str(e)}), 404
     return jsonify({"ok": True, "trigger": triggers.with_readiness(row)})
+
+
+# ── Structuring dashboard ────────────────────────────────────────────────────
+
+def _json_body() -> dict:
+    body = request.get_json(force=True, silent=True)
+    return body if isinstance(body, dict) else {}
+
+
+@app.get(f"{P}/structuring/products")
+def structuring_products():
+    """Every product, with its pickable sources. A source that's down shows up
+    as `error` on its own product, so the others still work."""
+    out = []
+    for p in _spec.list_products():
+        row = {k: p[k] for k in ("product_id", "version", "status", "name", "metrics", "source_url",
+                                 "data_source_description")}
+        try:
+            row.update(history.catalog(p), error=None)
+        except _sources.SourceError as e:
+            row.update(locations=[], sources=[], error=str(e))
+        out.append(row)
+    return jsonify(out)
+
+
+@app.get(f"{P}/structuring/history")
+def structuring_history():
+    a = request.args
+    try:
+        product = _spec.get_product(a.get("product", ""), int(a.get("version", "0")))
+    except (_spec.ProductNotFound, ValueError):
+        return jsonify({"error": "unknown product"}), 404
+    if a.get("metric") not in product["metrics"]:
+        return jsonify({"error": "unknown metric"}), 404
+    return jsonify({"years": history.annual_peaks(history.get(product, a.get("source", ""), a["metric"]))})
+
+
+@app.post(f"{P}/structuring/validate")
+def structuring_validate():
+    """Pasted JSON text -> {spec, hash}, or 400 with every problem in `errors`."""
+    spec = _spec.parse(str(_json_body().get("text", "")))
+    return jsonify({"spec": spec, "hash": _spec.spec_hash(spec)})
+
+
+@app.post(f"{P}/structuring/replay")
+def structuring_replay():
+    spec = _json_body().get("spec")
+    _spec.require_valid(spec)
+    product = _spec.get_product(spec["product"]["id"], spec["product"]["version"])
+    readings = [history.get(product, leg["source_id"], leg["metric"]) for leg in spec["legs"]]
+    return jsonify(_replay.replay(spec, readings, history.START, history._now()))
+
+
+@app.get(f"{P}/structuring/specs")
+def structuring_specs():
+    return _admin_key_error() or jsonify(drafts.list_drafts())
+
+
+@app.post(f"{P}/structuring/specs")
+def structuring_save():
+    denied = _admin_key_error()
+    if denied:
+        return denied
+    b = _json_body()
+    try:
+        row = drafts.save(b.get("spec"), b.get("name", ""), b.get("notes", ""), b.get("author", ""),
+                          b.get("authorKind", "person"))
+    except drafts.DraftExists as e:
+        return jsonify({"error": str(e)}), 409
+    return jsonify(row)
+
+
+@app.post(f"{P}/structuring/specs/<spec_hash>/decision")
+def structuring_decide(spec_hash):
+    denied = _admin_key_error()
+    if denied:
+        return denied
+    b = _json_body()
+    try:
+        return jsonify(drafts.decide(spec_hash, b.get("status", ""), b.get("reviewer", ""), b.get("note", "")))
+    except drafts.DraftNotOpen as e:
+        return jsonify({"error": str(e)}), 409
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
 
 
 if __name__ == "__main__":

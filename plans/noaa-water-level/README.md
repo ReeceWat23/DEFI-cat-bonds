@@ -2,7 +2,12 @@
 
 Status: **plan only.** No contract code changes yet.
 
+**Current plan: [DEAL 011/PLAN.md](../../DEAL%20011/PLAN.md)** (2026-12-15). It wins where it differs from the files here.
+
 ## What we're building
+
+
+General infra for API based deals and validating this with our noaa deals ( this is our anchor )
 
 A new product in the Build a Bond page: **NOAA tide gauges**.
 

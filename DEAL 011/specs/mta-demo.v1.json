@@ -1,0 +1,17 @@
+{
+  "spec_version": 1,
+  "product": { "id": "noaa_water_level", "version": 1 },
+  "combine": "all",
+  "event_window_hours": 72,
+  "legs": [
+    {
+      "source_id": "8518750", "label": "The Battery", "metric": "water_level",
+      "aggregate": "max", "op": ">=", "threshold": "8.0", "units": "ft_mllw", "resolution": "6min"
+    },
+    {
+      "source_id": "8531680", "label": "Sandy Hook", "metric": "water_level",
+      "aggregate": "max", "op": ">=", "threshold": "12.0", "units": "ft_mllw", "resolution": "6min"
+    }
+  ],
+  "rules": { "source_offline": "keep_peak_so_far", "review_window_days": 45 }
+}

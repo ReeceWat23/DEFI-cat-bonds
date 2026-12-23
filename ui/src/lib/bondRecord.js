@@ -150,12 +150,16 @@ export const TRIGGERS_API = '/api/triggers'
 // browser tab and never built into the app, which anyone can read.
 const ADMIN_KEY = 'rhodex_admin_key'
 
-function adminKey() {
-  const key = sessionStorage.getItem(ADMIN_KEY) || window.prompt('Admin key (needed to save triggers):')?.trim()
-  if (!key) throw new Error('an admin key is needed to save triggers')
+export function adminKey() {
+  const key = sessionStorage.getItem(ADMIN_KEY) || window.prompt('Admin key:')?.trim()
+  if (!key) throw new Error('an admin key is needed for this')
   sessionStorage.setItem(ADMIN_KEY, key)
   return key
 }
+
+/** Has this tab already been given a key? / Drop a key the server refused. */
+export const hasAdminKey = () => !!sessionStorage.getItem(ADMIN_KEY)
+export const forgetAdminKey = () => sessionStorage.removeItem(ADMIN_KEY)
 
 /** Save a trigger row. `{ network, address, dealType, scope }` -> the row (with `ready`). */
 export async function registerTrigger({ network, address, dealType, scope = 'deal' }) {

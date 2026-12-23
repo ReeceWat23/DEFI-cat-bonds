@@ -1,0 +1,229 @@
+# DEAL 011: API-based deals, anchored on NOAA
+
+Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** On-chain run next. Written 2026-12-15. The contracts in this folder are unmodified copies of DEAL 000 for now; phase 3 adds the review window (§4.1). Edit the decisions in §8 inline.
+
+## 1. The anchor thesis
+
+We are building **general infrastructure for API-based deals**. NOAA tide gauges are the anchor: the first real deal type, and the proof that the infrastructure works.
+
+A sponsor with an unusual risk wants to be paid on *their* risk, measured *their* way. If a public or contracted API measures that risk, we should be able to turn it into a bond by writing a file, not by writing a new system.
+
+There is a real deal to anchor on. In 2013 the MTA raised $200M through MetroCat Re, a storm-surge bond that paid on tide-gauge readings: 8.5 ft across The Battery, Sandy Hook and Rockaway Inlet, **or** 15.5 ft across East Creek and Kings Point ([Artemis](https://www.artemis.bm/deal_directory/metrocat-re-ltd-series-2013-1/)). The MTA came back with new deals in [2017](https://www.artemis.bm/deal-directory/metrocat-re-ltd-series-2017-1), [2020](https://www.artemis.bm/deal-directory/metrocat-re-ltd-series-2020-1) and [2023](https://www.artemis.bm/deal-directory/metrocat-re-ltd-series-2023-1/), the last one running to April 2026.
+
+The MTA deal shows what the technology can do. It is an example, not the template: nothing in the core is shaped around it.
+
+**Test for every design choice:** would this still work, unchanged, for a data center deal? If not, it belongs in the NOAA adapter and not in the core.
+
+## 2. How plug and play works
+
+Every deal is one JSON file, the **trigger spec**. Everything else reads that file.
+
+```
+ person in the dashboard ─┐
+                          ├─► trigger spec ─► validate ─► replay history ─► approve ─► deploy ─► monitor ─► settle
+ structuring agent ───────┘
+```
+
+| Part | Shared by all deals | New for each data source |
+|---|---|---|
+| Contracts (bond + trigger) | yes | |
+| Spec format, validator, hash | yes | |
+| Evaluator (readings → one number) | yes | |
+| Replay, reporting, dashboard | yes | |
+| Product file: what the API is, its metrics and units | | one JSON file |
+| Adapter: fetch readings in our common shape | | one small module |
+
+Every adapter returns the same shape, so the evaluator never knows which API it came from:
+
+```
+fetch(source_id, metric, start, end, resolution) → [{ time, value, quality }]
+```
+
+### The same format for a data center deal
+
+Only the product, sources, metrics and thresholds change. For example, a cooling-risk bond could have one leg on peak temperature at the nearest weather station and one on hours above a limit. An uptime bond could have a leg on outage minutes from a monitoring provider.
+
+Those deals need things NOAA doesn't: totals and time-above-a-limit as well as peaks, "falls below" as well as "rises above", and private APIs with keys. The spec has a field for each from day one (`aggregate`, `op`, product `auth`). Version 1 only implements `max` and `>=`, and the validator rejects the rest.
+
+## 3. The trigger spec
+
+```json
+{
+  "spec_version": 1,
+  "product": { "id": "noaa_water_level", "version": 1 },
+  "combine": "all",
+  "event_window_hours": 72,
+  "legs": [
+    { "source_id": "8518750", "label": "The Battery", "metric": "water_level",
+      "aggregate": "max", "op": ">=", "threshold": "8.0", "units": "ft_mllw", "resolution": "6min" },
+    { "source_id": "8531680", "label": "Sandy Hook", "metric": "water_level",
+      "aggregate": "max", "op": ">=", "threshold": "12.0", "units": "ft_mllw", "resolution": "6min" }
+  ],
+  "rules": {
+    "source_offline": "keep_peak_so_far",
+    "review_window_days": 45
+  }
+}
+```
+
+- One to three legs, one product per spec, one layer. `combine` is `all` or `any`.
+- Thresholds are strings, so every machine hashes and calculates the same number.
+- City name, notes, author and dates live next to the spec in the database, not inside it. They can change without changing the deal.
+
+**Storage:** a new `trigger_specs` table, keyed by the spec's hash, with `draft` / `approved` / `rejected` and who wrote it (person or agent). This replaces the earlier idea of a column on `rpos`, because drafts exist before any bond does. Approved specs are never edited; a change is a new spec.
+
+## 4. From readings to a payout
+
+The trigger contract stays as it is. It holds one number and the bond checks `value >= threshold`. We post **how close the deal is to paying**, scaled by 1e9, and set every bond's threshold to 1e9 (1.0).
+
+1. Per leg: peak reading ÷ threshold.
+2. `all` takes the lowest leg, and the legs must peak within the same `event_window_hours`. `any` takes the highest leg.
+3. Post the highest result so far. Always round down, so 0.9999999999 can never become a payout.
+
+**Sandy, real 6-minute readings:** Battery 14.055 ÷ 8 = 1.757, Sandy Hook 13.231 ÷ 12 = 1.103. The lower one is 1.103, so it pays. Posted value: `1102583333`.
+
+**What goes on chain, using fields that already exist:**
+
+| Field | Value | Proves |
+|---|---|---|
+| Trigger `valuePath` (fixed at deploy) | SHA-256 of the spec, 64 hex characters | The terms were fixed before investors deposited |
+| Report `monitorRef` | SHA-256 of the evidence file: readings, per-leg results, spec hash | Which readings produced this number |
+| Trigger `endpointHash` | Hash of NOAA's public URL, not our localhost API | Anyone can check against the source |
+
+The 64-character hash exactly fits Solana's `value_path` limit, so the same approach ports to DEAL001.
+
+The evidence file holds a hash of each gauge's readings, so phase 3 must also store the readings themselves.
+
+### 4.1 Review window (new contract code)
+
+When a trigger is crossed, the bond goes into review before any money moves. The company checks the readings by hand, then confirms or corrects them.
+
+```
+Active ── threshold crossed ──► In review ── confirmed, or window ends ──► Triggered (sponsor paid)
+                                    └── corrected report below threshold ──► Active
+```
+
+1. **Start:** anyone can call `startReview()` once the latest report is at or above the threshold. The bond records that report and the review deadline.
+2. **Confirm:** the company calls `settle()` at any point in the window and the sponsor is paid. If the data is clear, this can be the same day.
+3. **Correct:** if the readings were wrong, the company posts a corrected report with its evidence, then calls `clearReview()`. The bond only returns to Active if the new report is below the threshold. There is no way to simply say no, so every reversal leaves a public record.
+4. **No answer:** once the window ends, anyone can finalize on the latest report, even if it is older than `max_report_age`. Company silence cannot freeze a payout.
+
+The window length is `review_window_days` in the spec: editable from 1 to 365 days while the deal is a draft, then fixed at deploy so nobody can change it on investors. The default is 45 days, because NOAA takes about a month to verify readings. A bond in review cannot be marked matured. Bonds that never cross the threshold are unaffected.
+
+This only touches `CatBond.sol`, and only the DEAL 011 copy. DEAL 000 and live bonds do not change. The Solana program needs the same change before this deal type launches there.
+
+## 5. What changed from `plans/noaa-water-level/spec.md`
+
+This plan wins where the two differ. These came from reading the code and running the numbers.
+
+1. **`max_report_age: 3600` would have meant 3,600 days.** Our product files measure it in days. NOAA uses `2`, with a report posted daily and right after a threshold is crossed.
+2. **The spec hash moves to the trigger itself.** Sending it with each report would not show that the terms were unchanged since launch.
+3. **Both gauges must peak in the same storm.** Without an event window, a multi-year bond could pay on Battery in one year and Sandy Hook in another.
+4. **An offline gauge must not freeze the bond.** The contract cannot settle *or* mature without a fresh report, so investor money would be stuck. The review window covers a triggered bond, but normal maturity still needs a fresh report. If NOAA answers but has no readings, we keep the peak so far and keep reporting. If the call itself fails, we post nothing and alert.
+5. **The monitor needs per-deal storage.** It currently keys readings by product and metric, so two NOAA deals would overwrite each other. It also requires an API key on every product, and NOAA has none.
+6. **The UI assumes dollars.** Deal, Admin and map views would show a NOAA threshold of 1.0 as "$1B". They need to read the trigger's units.
+
+### What the history says about the example trigger
+
+NOAA daily highs, 1950 to October 2026 (some days missing), both gauges required within about 3 days:
+
+| Battery / Sandy Hook | Years it would have paid |
+|---|---|
+| 8 ft / 12 ft (our example) | 1: 2012 |
+| 9 ft / 9 ft | 5: 1953, 1960, 1992, 2011, 2012 |
+| 8.5 ft / 8.5 ft | 11 |
+| 8 ft / 8 ft | 21 |
+
+**Paying once in about 76 years is what a cat bond should look like.** That is roughly 1.3% a year. For comparison, the modelled expected loss was 0.888% on the MTA's 2020 bond and 2.25% on its 2017 bond (which also covered earthquakes). Ours is a simple count of past events, not a modelled figure, so it is a sanity check and not something to quote to investors. The 8 to 9 ft versions pay far too often to be cat bonds.
+
+One thing to know when presenting it: Sandy Hook at 12 ft sets the risk. Battery was far above 8 ft the only time that happened, so in this history the second gauge never changes the result. It still shows off multi-source triggers and confirms the storm on a second gauge. The dashboard shows how much each leg contributes, as information and not as a warning.
+
+Sandy Hook also went offline at 13.231 ft, its highest reading, so its true peak is unknown. The existing test plan expects a 12.1 ft threshold to miss; at 6-minute data it pays. Use 13.3 ft for that test.
+
+## 6. Agentic structuring
+
+An agent is another author of the same file, with no special path.
+
+- **It gets:** the spec format, the product list, and the validate and replay tools.
+- **It returns:** a draft spec, its replay results, and a short reason for each gauge and threshold.
+- **It cannot:** approve, deploy, post reports, or add an API. A person does those.
+
+Replay results come from our evaluator, never from the agent's own arithmetic.
+
+## 7. Build order
+
+Each phase ends with something we can check.
+
+| # | Build | Done when |
+|---|---|---|
+| 0 | `DEAL 011/` with copied contracts | **Done.** 57 of 57 tests pass, files identical to DEAL 000 |
+| 1 | **Core:** spec validator and hash, evaluator, NOAA product file and adapter, replay | **Done.** Replaying Sandy gives `1102583333`; the table in §5 is reproduced |
+| 2 | **Structuring dashboard** (§7.1) | **Built.** Saving drafts needs the `trigger_specs` migration run in Supabase |
+| 3 | **On-chain run:** review window with tests, DEAL 011 deploy script, per-deal monitor and reporter, unit-aware UI | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures |
+| 4 | **Second data source** | It ships with a product file and adapter only, and no core changes |
+| 5 | Structuring agent | It drafts a valid MTA spec from a plain-English brief |
+| 6 | Base Sepolia, then the approvals queue in `plans/noaa-water-level/README.md` | One full deal on testnet |
+
+Phase 4 is the real test of the thesis, so the second source should be **a different kind of risk, not more water gauges**. Weather-station temperature is the best candidate: it is public, and it is the first building block for a data center cooling deal. USGS gauges can come later if a sponsor needs them.
+
+**Where code goes:** the core goes in `ui/api/` beside `_triggers.py`, because the deployed site can only reach that folder and the monitor already imports from it. `DEAL 011/` holds only this deal's contracts, scripts and specs. `run.sh` was not copied: it calls `api/deploy_deal.py`, which always deploys DEAL 000. Phase 3 fixes that.
+
+### 7.1 Dashboard, first version
+
+Staff only, at `/structure`, linked from Admin. Same ghost theme and sections as Build a Bond:
+
+1. **Risk modeling (soon).** A small workbench that turns historical data into loss distributions, which then feed trigger levels in Structuring. A placeholder today.
+2. **Structuring.** Four tabs: **Sources** (up to three), **Trigger** (a level per source on its history, all or any, event window, review window), **Replay** (years paid, closest misses, what each source adds) and **Save** (save, copy or paste the deal as JSON). Pasting is also how an agent's draft gets in.
+3. **Management.** Saved deals with approve and reject, data source status, and live triggers.
+
+**To run it:** `water-level-api` on port 3000, `python3 ui/api/index.py`, and `npm run dev` in `ui/`. Saving and reviewing deals also needs `ADMIN_API_KEY` in `.env` and `supabase/migrations/20261215000000_trigger_specs.sql` run in the Supabase SQL Editor.
+
+Deal terms (raise, coupon, dates) and deploying come with phase 3.
+
+### 7.2 Using the core today
+
+Start `water-level-api` (`cd ~/water-level-api/backend && npm run dev`), then from the repo root:
+
+```bash
+# When would this deal have paid since 1950? (about 30 seconds)
+python3 ui/api/_replay.py "DEAL 011/specs/mta-demo.v1.json"
+
+# Evaluate one period exactly as a live bond would
+python3 ui/api/_replay.py "DEAL 011/specs/mta-demo.v1.json" --settle --from 2012-10-28 --to 2012-11-01
+
+python3 -m pytest ui/api/test_structuring.py
+```
+
+| File in `ui/api/` | Job |
+|---|---|
+| `_products/*.json` | What each data source offers. Separate from `api/products`, which the NatCat monitor polls |
+| `_spec.py` | Validate and hash a spec |
+| `_sources.py` | Adapters, one function per data source |
+| `_evaluator.py` | Readings in, one number and its evidence hash out |
+| `_replay.py` | Replay against history, and the commands above |
+
+The dashboard replays from saved history (`_history.py`), fetched once a day per station, so changes show in about a second. Settlement always reads the source directly.
+
+## 8. Decisions
+
+**Decided (2026-12-15)**
+
+| Question | Decision |
+|---|---|
+| How are payouts checked? | A review window in the contract, verified by hand by the company (§4.1) |
+| How long is the review window? | 45 days by default, editable per deal |
+| When does cover start? | Immediately, when the bond goes Active |
+| How closely do we follow the MTA deal? | It is the showcase. Keep the core general |
+| How often should the example pay? | Rarely. Keep 8 ft / 12 ft |
+
+**Still my defaults, change any of them here**
+
+| # | Question | Default | Why |
+|---|---|---|---|
+| 1 | What if the company never responds? | The sponsor is paid on the latest report | Otherwise silence blocks a valid claim |
+| 2 | Peak or sustained level? | Peak 6-minute reading | Simplest to check; sustained can be a later `aggregate` |
+| 3 | Gauge goes offline? | Peak so far counts | Gauges fail in the events that matter; Sandy Hook did |
+| 4 | Same-event window for `all`? | 72 hours, set per deal | Covers one storm; other risks will need other values |
+| 5 | Where does `water-level-api` run? | Must be hosted before phase 6 | It only runs on localhost today |
+
+**Two limits to be open about.** The company posts the reports and also runs the review, so investors and sponsors are trusting us; the window makes our actions visible, not independent. And with cover starting immediately, a bond can go Active while a storm is already forecast, so staff should check the forecast before opening a deal to investors.
