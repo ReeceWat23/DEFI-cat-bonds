@@ -163,8 +163,10 @@ STATUS = ["Funding", "Subscription", "Active", "Matured", "Triggered", "InReview
 
 def report(record_path: str, rpc: str = deploy.DEFAULT_RPC, private_key: str | None = None,
            start: datetime | None = None, end: datetime | None = None, fixture: str | None = None,
-           correction: str | None = None, dry_run: bool = False, evidence_dir: str | None = None) -> dict:
-    """Evaluate, save evidence and (unless dry_run) post. Returns a summary."""
+           correction: str | None = None, dry_run: bool = False, evidence_dir: str | None = None,
+           save_evidence: bool = True) -> dict:
+    """Evaluate, save evidence and (unless dry_run) post. Returns a summary.
+    save_evidence=False only applies to a dry run: a posted report always has its file."""
     with open(record_path) as f:
         record = json.load(f)
     spec = record["spec"]
@@ -207,23 +209,27 @@ def report(record_path: str, rpc: str = deploy.DEFAULT_RPC, private_key: str | N
 
     evidence = build_evidence(record, readings, start, end, source, replay, correction)
     latest = state["latest"]
-    if latest and latest["reported_at"] >= state["active_start"] and evidence["value"] < latest["value"] \
-            and not correction:
+    # Guards what reaches the chain; a dry run only evaluates.
+    if not dry_run and latest and latest["reported_at"] >= state["active_start"] \
+            and evidence["value"] < latest["value"] and not correction:
         raise ReportError(f"value {evidence['value']} is below the latest report {latest['value']}. "
                           "Lowering a report is a correction: pass --correct \"reason\"")
     if correction and not (latest and evidence["value"] < latest["value"]):
         raise ReportError("--correct is only for a value below the latest report")
 
     ref = evidence_hash(evidence)
-    out_dir = evidence_dir or os.path.join(HERE, "evidence", str(chain), record["deal_id"])
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, f"{ref}.json")
-    with open(path, "wb") as f:              # saved before posting: every posted ref has its file
-        f.write(_spec.canonical(evidence))
+    path = None
+    if save_evidence or not dry_run:
+        out_dir = evidence_dir or os.path.join(HERE, "evidence", str(chain), record["deal_id"])
+        os.makedirs(out_dir, exist_ok=True)
+        path = os.path.join(out_dir, f"{ref}.json")
+        with open(path, "wb") as f:          # saved before posting: every posted ref has its file
+            f.write(_spec.canonical(evidence))
 
     summary = {"value": evidence["value"], "triggered": evidence["triggered"],
                "all_verified": evidence["all_verified"], "monitor_ref": "0x" + ref,
-               "evidence_path": path, "posted": False, "status": STATUS[state["status"]]}
+               "evidence_path": path, "posted": False, "status": STATUS[state["status"]],
+               "offline_legs": [leg["label"] for leg in evidence["result"]["legs"] if leg["offline"]]}
     if not dry_run:
         deploy._cast("send", record["trigger"], "postReport(uint256,bytes32)", str(evidence["value"]),
                      "0x" + ref, "--private-key", key, rpc=rpc)

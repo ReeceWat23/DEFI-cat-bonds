@@ -1,6 +1,6 @@
 # DEAL 011: API-based deals, anchored on NOAA
 
-Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** Phase 3 is nearly done: the review window, deploy script and reporter are built, and Sandy runs end to end on a local chain. Left in phase 3: a scheduled monitor and the unit-aware UI. Written 2026-12-15. DEAL 011 is its own bond type, separate from DEAL 000: its contracts started as copies and now add the review window (§4.1) and `ApiTrigger`. DEAL 000 is unchanged. EVM only for now. Edit the decisions in §8 inline.
+Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** Phase 3 is nearly done: the review window, deploy script and reporter are built, and Sandy runs end to end on a local chain. The monitor is built too. Left in phase 3: the unit-aware UI. Written 2026-12-15. DEAL 011 is its own bond type, separate from DEAL 000: its contracts started as copies and now add the review window (§4.1) and `ApiTrigger`. DEAL 000 is unchanged. EVM only for now. Edit the decisions in §8 inline.
 
 ## 1. The anchor thesis
 
@@ -168,7 +168,7 @@ Each phase ends with something we can check.
 | 0 | `DEAL 011/` with copied contracts | **Done.** 57 of 57 tests pass, files identical to DEAL 000 |
 | 1 | **Core:** spec validator and hash, evaluator, NOAA product file and adapter, replay | **Done.** Replaying Sandy gives `1102583333`; the table in §5 is reproduced |
 | 2 | **Structuring dashboard** (§7.1) | **Built.** Saving drafts needs the `trigger_specs` migration run in Supabase |
-| 3 | **On-chain run:** review window with tests (**done**), deploy script (**done**, §7.3), reporter (**done**, §7.4), Sandy end to end (**done**), scheduled monitor, unit-aware UI | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures (**all pass**, `sandy_e2e.py`) |
+| 3 | **On-chain run:** review window with tests (**done**), deploy script (**done**, §7.3), reporter (**done**, §7.4), Sandy end to end (**done**), monitor (**done**, §7.5), unit-aware UI | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures (**all pass**, `sandy_e2e.py`) |
 | 4 | **Second data source** | It ships with a product file and adapter only, and no core changes |
 | 5 | Structuring agent | It drafts a valid MTA spec from a plain-English brief |
 | 6 | Base Sepolia, then the approvals queue in `plans/noaa-water-level/README.md` | One full deal on testnet |
@@ -257,7 +257,29 @@ python3 "DEAL 011/sandy_e2e.py"                                                 
 
 Run live against water-level-api, the same Sandy period gives the same `1102583333`.
 
-**Not built yet:** something that runs `report.py` on a schedule. Reports go stale after `max_report_age` (2 days for NOAA), and `markMatured()` needs a fresh one, so each live bond needs a report at least daily. That is the per-deal monitor.
+### 7.5 Monitoring
+
+`monitor.py` keeps every bond in `deployments/<chain id>/` reported and moving. One pass reads each bond on chain and does what is due:
+
+| Bond is | The monitor |
+|---|---|
+| Active | Posts a report when the last one is older than half of `max_report_age` (1 day for NOAA), so a report never goes stale between passes. If the value crosses the threshold, it starts the review at once. Past maturity, it tells the company the bond can be marked matured |
+| In review | Posts nothing. Re-evaluates, and tells the company if the readings no longer support the payout or the deadline is under 7 days away. Once the deadline passes, it calls `finalizeReview()` |
+| Anything else | Nothing |
+
+It only does what anyone may do. It never calls `settle()`, `clearReview()` or `markMatured()`, and never posts a lower value: each of those is an alert for the company. A source that can't be read is an error alert that says when the latest report goes stale, and nothing is posted.
+
+```bash
+python3 "DEAL 011/monitor.py"                     # one pass; exit code 1 if any alert is an error
+python3 "DEAL 011/monitor.py" --dry-run           # say what it would do, send nothing
+python3 "DEAL 011/monitor.py" --loop --every 900  # keep running
+# or cron, every 15 minutes:
+# */15 * * * * cd /path/to/repo && python3 "DEAL 011/monitor.py" >> "DEAL 011/monitor/cron.log" 2>&1
+```
+
+Alerts are printed and appended to `monitor/<chain id>/alerts.jsonl`. Tested in `test_monitor.py` against a throwaway anvil: a calm bond stays fresh, a storm starts the review and later finalizes, revised readings go to the company, a source outage posts nothing. Run live against NOAA on 2026-12-23 it posted `259416666` (The Battery 3.44 ft, Sandy Hook 3.11 ft) and the next pass found nothing due.
+
+**Not decided yet:** where it runs and where alerts go. It needs a host that stays up next to `water-level-api` (decision 5 in §8), and alerts only go to a file today; email or Slack is a small addition once we pick one.
 
 ## 8. Decisions
 
