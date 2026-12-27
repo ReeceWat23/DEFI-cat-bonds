@@ -368,6 +368,27 @@ After the usual read-back of every constructor value, it **lists the deal on the
 6. First report: `REPORTER_PK=… python3 "DEAL 011/monitor.py" --rpc https://sepolia.base.org`, once the bond is Active (fund the coupon, invest, and wait out the 1-day subscription).
 7. For the schedule, add the secrets listed in the workflow file.
 
+### 7.10 Dashboard, second version (next)
+
+The first version (§7.1) covers drafting: sources, trigger, replay, agent, save and approve. This version covers what happens after approval, and it comes before any public pages: the public views reuse its parts. It draws on `plans/launch-readiness/README.md` §3 and `plans/noaa-water-level/spec.md` §6.
+
+In build order:
+
+1. **Live deals** (Management, replacing "Live triggers"). One row per deployed API deal, on every network:
+   - its status, including In review with the days left
+   - its current score against 1.0
+   - how old the last report is against `max_report_age`, flagged when stale
+   - each gauge's latest peak against its threshold
+   - links to the evidence and the bond page
+
+   Data: a new `GET /api/structuring/live`, joining the site's bond and trigger rows with the latest evidence. Staff see what the monitor sees, without a terminal.
+2. **Readings over time.** A chart of each gauge across the cover period against its threshold, with every report marked, built from the evidence files. It goes on Live deals first. The bond page reuses it.
+3. **Deal terms and deploy.** The Save tab gains the money terms (sponsor, coverage, minimum, coupon, subscription and term days, cedant, description) and the network. Once the spec is approved, it produces the deal file `deploy.py` reads, shows the exact command, and runs the same checks as `--check`. Deploying from the browser with a wallet, as Admin does for DEAL 000, can come after testnet.
+4. **Readiness matrix.** Products × networks: is there a live, fresh deal, and is the product's source answering?
+5. **Risk modeling.** The workbench now marked "soon": history into a loss distribution that feeds trigger levels. It is the largest piece and doesn't block the others.
+
+**Then the public pages:** a list of live deals, and the readings chart on the bond page.
+
 ## 8. Decisions
 
 **Decided (2026-12-15)**
