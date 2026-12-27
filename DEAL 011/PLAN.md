@@ -1,6 +1,6 @@
 # DEAL 011: API-based deals, anchored on NOAA
 
-Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** Phase 3 is nearly done: the review window, deploy script and reporter are built, and Sandy runs end to end on a local chain. The monitor is built too. Left in phase 3: the unit-aware UI. Written 2026-12-15. DEAL 011 is its own bond type, separate from DEAL 000: its contracts started as copies and now add the review window (§4.1) and `ApiTrigger`. DEAL 000 is unchanged. EVM only for now. Edit the decisions in §8 inline.
+Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** **Phase 3 is done:** the review window, deploy script, reporter, monitor and bond page are built, and Sandy runs end to end on a local chain. Next is phase 4, a second data source. Written 2026-12-15. DEAL 011 is its own bond type, separate from DEAL 000: its contracts started as copies and now add the review window (§4.1) and `ApiTrigger`. DEAL 000 is unchanged. EVM only for now. Edit the decisions in §8 inline.
 
 ## 1. The anchor thesis
 
@@ -168,7 +168,7 @@ Each phase ends with something we can check.
 | 0 | `DEAL 011/` with copied contracts | **Done.** 57 of 57 tests pass, files identical to DEAL 000 |
 | 1 | **Core:** spec validator and hash, evaluator, NOAA product file and adapter, replay | **Done.** Replaying Sandy gives `1102583333`; the table in §5 is reproduced |
 | 2 | **Structuring dashboard** (§7.1) | **Built.** Saving drafts needs the `trigger_specs` migration run in Supabase |
-| 3 | **On-chain run:** review window with tests (**done**), deploy script (**done**, §7.3), reporter (**done**, §7.4), Sandy end to end (**done**), monitor (**done**, §7.5), unit-aware UI | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures (**all pass**, `sandy_e2e.py`) |
+| 3 | **On-chain run:** review window with tests (**done**), deploy script (**done**, §7.3), reporter (**done**, §7.4), Sandy end to end (**done**), monitor (**done**, §7.5), unit-aware UI (**done**, §7.6) | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures (**all pass**, `sandy_e2e.py`) |
 | 4 | **Second data source** | It ships with a product file and adapter only, and no core changes |
 | 5 | Structuring agent | It drafts a valid MTA spec from a plain-English brief |
 | 6 | Base Sepolia, then the approvals queue in `plans/noaa-water-level/README.md` | One full deal on testnet |
@@ -280,6 +280,20 @@ python3 "DEAL 011/monitor.py" --loop --every 900  # keep running
 Alerts are printed and appended to `monitor/<chain id>/alerts.jsonl`. Tested in `test_monitor.py` against a throwaway anvil: a calm bond stays fresh, a storm starts the review and later finalizes, revised readings go to the company, a source outage posts nothing. Run live against NOAA on 2026-12-23 it posted `259416666` (The Battery 3.44 ft, Sandy Hook 3.11 ft) and the next pass found nothing due.
 
 **Not decided yet:** where it runs and where alerts go. It needs a host that stays up next to `water-level-api` (decision 5 in §8), and alerts only go to a file today; email or Slack is a small addition once we pick one.
+
+### 7.6 The bond page
+
+`/deal` recognises an API deal by its trigger's units (`ratio_1e9`) and shows it in the deal's own terms. DEAL 000 bonds render exactly as before.
+
+- **Terms:** "Pays if The Battery ≥ 8.0 ft and Sandy Hook ≥ 12.0 ft, within 72 hours", read from the spec whose hash is on the trigger.
+- **Gauge readings:** each gauge's peak this cover period against its trigger level, with the time and verified or preliminary, from the latest report's evidence file, plus a link to that file.
+- **Trigger status:** a score bar with the 1.0 mark, report age against `max_report_age`, and the spec hash. Below trigger, crossed, in review, paid out or matured.
+- **Review:** when a report crosses, anyone can start the review. In review it shows when it started, the deadline and days left, and what happens if the company is silent. The company wallet sees Confirm payout and Clear review (enabled only once a corrected report is below the trigger); after the deadline anyone sees Finalize review.
+- Coupon claims stay open during review. The NatCat news panel is hidden on API deals.
+
+The API serves the spec and evidence by their on-chain hashes and checks each file against its hash first: `GET /api/structuring/deal/<spec hash>` and `GET /api/structuring/evidence/<monitorRef>` (`ui/api/_evidence.py`). Checked in a browser against a local chain: a crossed Sandy bond, a calm bond, the same bond in review (ghost theme), and a DEAL 000 bond unchanged.
+
+**Not yet:** the deployed site has no `DEAL 011/` folder, so evidence and specs need to move to storage (phase 6). Supabase's `rpos.chain_status` doesn't allow `in_review` yet; that matters once DEAL 011 bonds are linked to rows, also phase 6. The company buttons weren't clicked in the browser (no wallet in the test browser); the same contract calls pass on chain in `sandy_e2e.py`.
 
 ## 8. Decisions
 

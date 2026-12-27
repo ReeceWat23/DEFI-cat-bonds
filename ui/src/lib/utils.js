@@ -25,7 +25,7 @@ export function formatBps(bps) {
 }
 
 export function statusLabel(s) {
-  return ['Funding', 'Subscription', 'Active', 'Matured', 'Triggered'][Number(s)] ?? '—'
+  return ['Funding', 'Subscription', 'Active', 'Matured', 'Triggered', 'In review'][Number(s)] ?? '—'
 }
 
 export function statusColor(s) {
@@ -35,6 +35,7 @@ export function statusColor(s) {
   if (n === 2) return 'bg-green-100 text-green-800'
   if (n === 3) return 'bg-purple-100 text-purple-800'
   if (n === 4) return 'bg-red-100 text-red-800'
+  if (n === 5) return 'bg-amber-100 text-amber-800'
   return 'bg-gray-100 text-gray-700'
 }
 
@@ -45,6 +46,7 @@ export function statusColorDark(s) {
   if (n === 2) return 'bg-green-900 text-green-300'
   if (n === 3) return 'bg-purple-900 text-purple-300'
   if (n === 4) return 'bg-red-900 text-red-300'
+  if (n === 5) return 'bg-amber-900 text-amber-300'
   return 'bg-gray-700 text-gray-200'
 }
 

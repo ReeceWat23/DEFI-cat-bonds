@@ -50,6 +50,7 @@ from flask import Flask, jsonify, request
 sys.path.insert(0, os.path.dirname(__file__))
 import _bonds as bonds  # noqa: E402
 import _drafts as drafts  # noqa: E402
+import _evidence  # noqa: E402
 import _history as history  # noqa: E402
 import _onchain as onchain  # noqa: E402
 import _replay  # noqa: E402
@@ -398,6 +399,30 @@ def structuring_save():
     except drafts.DraftExists as e:
         return jsonify({"error": str(e)}), 409
     return jsonify(row)
+
+
+@app.get(f"{P}/structuring/deal/<spec_hash>")
+def structuring_deal(spec_hash):
+    """Public: the terms of a deployed API deal, by the spec hash on its trigger."""
+    try:
+        spec = _evidence.find_spec(spec_hash)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    if spec is None:
+        return jsonify({"error": "no spec with that hash here"}), 404
+    return jsonify(_evidence.deal_view(spec))
+
+
+@app.get(f"{P}/structuring/evidence/<monitor_ref>")
+def structuring_evidence(monitor_ref):
+    """Public: the evidence file behind a report, by its on-chain monitorRef."""
+    try:
+        evidence = _evidence.find_evidence(monitor_ref)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    if evidence is None:
+        return jsonify({"error": "no evidence file with that hash here"}), 404
+    return jsonify(evidence)
 
 
 @app.post(f"{P}/structuring/specs/<spec_hash>/decision")

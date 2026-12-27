@@ -11,6 +11,9 @@ export const STATUS = Object.freeze({
   Active: 2,
   Matured: 3,
   Triggered: 4,
+  // DEAL 011 (API-based) bonds only: a crossed trigger waiting on the company's
+  // review (DEAL 011/PLAN.md §4.1). DEAL 000 bonds and Solana never reach it.
+  InReview: 5,
 })
 
 export const FAMILY = Object.freeze({ EVM: 'evm', SOLANA: 'solana' })
@@ -35,7 +38,7 @@ export const FAMILY = Object.freeze({ EVM: 'evm', SOLANA: 'solana' })
  *
  * @typedef {object} BondView     Fields are undefined while loading or if a read fails.
  * @property {boolean} exists     false = no bond at this address on the connected network
- * @property {number}  status     STATUS index 0–4
+ * @property {number}  status     STATUS index 0–5 (5 = InReview, API deals only)
  * @property {string}  sponsor
  * @property {string}  companyWallet
  * @property {string}  trigger
@@ -66,7 +69,7 @@ export const FAMILY = Object.freeze({ EVM: 'evm', SOLANA: 'solana' })
  * @typedef {object} TriggerView
  * @property {boolean} exists      false = no trigger at this address on the connected network
  * @property {bigint}  reportCount
- * @property {{value: bigint, reportedAt: bigint}|undefined} latest  undefined until the first report
+ * @property {{value: bigint, reportedAt: bigint, monitorRef?: string}|undefined} latest  undefined until the first report
  * @property {string}  productId
  * @property {bigint}  version
  * @property {string}  valuePath

@@ -14,6 +14,7 @@ import { isAddress, keccak256, toHex, decodeErrorResult } from 'viem'
 import {
   CATBOND_ABI, CATBOND_BYTECODE, TRIGGER_ABI, TRIGGER_BYTECODE, ERC20_ABI,
 } from '../../constants/abis'
+import { REVIEW_ABI } from '../../constants/reviewAbi'
 import { NETWORKS } from '../registry'
 import { FAMILY } from '../types'
 
@@ -33,7 +34,7 @@ export function evmErrorName(err) {
 }
 
 // Custom errors from every contract the UI talks to, for decoding reverts.
-const REVERT_ABI = [...CATBOND_ABI, ...TRIGGER_ABI].filter(x => x.type === 'error')
+const REVERT_ABI = [...CATBOND_ABI, ...TRIGGER_ABI, ...REVIEW_ABI].filter(x => x.type === 'error')
 
 /** An Error shaped like viem's, so evmErrorName() and page error tables work on it. */
 function revertedError(errorName) {
@@ -215,7 +216,9 @@ export function useEvmTrigger(triggerAddress) {
     trigger = {
       exists:       data.some(x => x.status === 'success'),
       reportCount,
-      latest: latestReport && { value: latestReport.value, reportedAt: latestReport.reportedAt },
+      latest: latestReport && {
+        value: latestReport.value, reportedAt: latestReport.reportedAt, monitorRef: latestReport.monitorRef,
+      },
       productId:    pc[0],
       version:      pc[1],
       valuePath:    pc[2],
@@ -226,6 +229,26 @@ export function useEvmTrigger(triggerAddress) {
     }
   }
   return { trigger, refetch }
+}
+
+/**
+ * The review window of a DEAL 011 bond. Only reads while `enabled` (an API
+ * deal): DEAL 000 bonds have no review() and would just revert.
+ * @returns {{ review: {window: bigint, value: bigint, reportedAt: bigint, startedAt: bigint, deadline: bigint}|undefined, refetch: Function }}
+ */
+export function useEvmReview(bondAddress, enabled) {
+  const { data, refetch } = useReadContracts({
+    contracts: bondAddress && enabled ? [
+      { address: bondAddress, abi: REVIEW_ABI, functionName: 'reviewWindow' },
+      { address: bondAddress, abi: REVIEW_ABI, functionName: 'review' },
+    ] : [],
+  })
+  let review
+  if (data && data[0]?.status === 'success') {
+    const r = data[1]?.result ?? []   // review() is multi-output → positional tuple
+    review = { window: data[0].result, value: r[0], reportedAt: r[1], startedAt: r[2], deadline: r[3] }
+  }
+  return { review, refetch }
 }
 
 /** Newest-first slice of a trigger's report log. Only reads while `enabled`. */
@@ -301,6 +324,10 @@ export function useEvmActions(ref, mint) {
     checkTrigger:      () => call('checkTrigger'),
     markMatured:       () => call('markMatured'),
     settle:            () => call('settle'),
+    // Review window: DEAL 011 bonds only (see useEvmReview).
+    startReview:    () => writeContract({ address: bond, abi: REVIEW_ABI, functionName: 'startReview' }),
+    clearReview:    () => writeContract({ address: bond, abi: REVIEW_ABI, functionName: 'clearReview' }),
+    finalizeReview: () => writeContract({ address: bond, abi: REVIEW_ABI, functionName: 'finalizeReview' }),
     postReport: (triggerAddress, value, note) => writeContract(postReportCall(triggerAddress, value, note)),
   }
 }

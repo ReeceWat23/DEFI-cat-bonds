@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  useWallet, useBond, useTrigger, useBondPosition, useBondActions,
+  useWallet, useBond, useTrigger, useBondPosition, useBondActions, useBondReview,
   makeBondRef, resolveBondRef, sameAddress, errorName,
 } from '../chains'
 import { ActionButton, Surface, Tag } from '../theme/primitives'
@@ -12,10 +12,12 @@ import {
   formatUSDC, safeParseUSDC, formatDate, formatBps, formatAge,
   statusLabel,
 } from '../lib/utils'
+import { isApiTrigger, useApiDeal } from '../lib/apiDeal'
+import { ApiCondition, GaugeReadings, ApiTriggerWidget, ReviewPanel } from '../components/ApiDeal'
 
 // Text-only color per bond status, for the ghost status badge (no flat
 // fill — just current-color text/border over the translucent white).
-const STATUS_TEXT_COLOR = ['#374151', '#1e40af', '#166534', '#6b21a8', '#991b1b']
+const STATUS_TEXT_COLOR = ['#374151', '#1e40af', '#166534', '#6b21a8', '#991b1b', '#b45309']
 
 // Cycling palette for the exposure chart — the contract stores region/pct
 // pairs only, no color, so colors are assigned by position here.
@@ -55,6 +57,9 @@ const REVERT_MESSAGES = {
   TriggerNotFired:      'The trigger has not fired.',
   TriggerAlreadyFired:  'The trigger has already fired.',
   ConflictOfInterest:   'The sponsor and company wallet cannot invest in the bond.',
+  ReviewWindowOpen:     'The review window is still open — the company has until the deadline to decide.',
+  ReviewWindowClosed:   'The review window has ended — anyone can finalize it now.',
+  NoCorrectedReport:    'Post a corrected report before clearing the review.',
   StaleReport:          "The trigger's latest report is older than its refresh window — ask the company wallet to post a fresh one.",
   NoReports:            'No report has been posted to this trigger since the bond went active yet.',
 }
@@ -547,6 +552,13 @@ export default function DealPage() {
   const latestValue = triggerData?.latest?.value
   const valuePath   = triggerData?.valuePath
   const hasReports = reportCount !== undefined && Number(reportCount) > 0
+
+  // API-based (DEAL 011) bonds: score instead of a dollar loss, terms and
+  // evidence fetched by their on-chain hashes, and a review window.
+  const isApi = isApiTrigger(triggerData)
+  const { review, refetch: refetchReview } = useBondReview(bondRef, isApi)
+  const { deal, dealError, evidence, evidenceError, evidenceUrl } = useApiDeal(
+    isApi ? valuePath : null, isApi ? triggerData?.latest?.monitorRef : null)
   const hasBeenChecked = lastCheckAt !== undefined && Number(lastCheckAt) > 0
 
   const { position, refetch: refetchUser } = useBondPosition(bondRef, address, usdcAddr)
@@ -558,12 +570,12 @@ export default function DealPage() {
   const actions = useBondActions(bondRef, usdcAddr)
   const { isWriting, isConfirming, isConfirmed, hash: txHash, error: writeError } = actions.tx
 
-  useEffect(() => { if (isConfirmed) { refetchBond(); refetchUser(); refetchTrigger() } }, [isConfirmed])
+  useEffect(() => { if (isConfirmed) { refetchBond(); refetchUser(); refetchTrigger(); refetchReview() } }, [isConfirmed])
 
   useEffect(() => {
     const s = Number(status ?? 0)
-    if (s !== 1 && s !== 2) return
-    const id = setInterval(() => { refetchBond(); refetchUser(); refetchTrigger() }, 15_000)
+    if (s !== 1 && s !== 2 && s !== 5) return
+    const id = setInterval(() => { refetchBond(); refetchUser(); refetchTrigger(); refetchReview() }, 15_000)
     return () => clearInterval(id)
   }, [status])
 
@@ -694,11 +706,13 @@ export default function DealPage() {
                       Sponsor · {sellerName || 'Unnamed sponsor'}
                     </p>
                     <h2 className="text-xl font-bold text-[var(--rhodex-text-dark)] mb-3">
-                      {triggerType ? triggerType.label : 'Loss'} {new Date().getFullYear()}
+                      {isApi ? (deal?.product?.name ?? 'API deal') : `${triggerType ? triggerType.label : 'Loss'} ${new Date().getFullYear()}`}
                     </h2>
 
+                    {isApi && <ApiCondition deal={deal} dealError={dealError} />}
+
                     {/* Trigger condition, verified by the data-source oracle */}
-                    <div className="flex items-center gap-6">
+                    {!isApi && <div className="flex items-center gap-6">
                       <div className="flex shrink-0 items-center gap-2">
                         <span className="text-[10px] uppercase tracking-wide text-[var(--rhodex-text-dark-muted)]">Verified by</span>
                         <img
@@ -712,7 +726,7 @@ export default function DealPage() {
                         If {triggerType ? triggerType.label.toLowerCase() : 'loss'} exceeds{' '}
                         <strong className="text-[var(--rhodex-text-dark)]">${thresholdB}B</strong> (annual aggregate), this deal triggers.
                       </p>
-                    </div>
+                    </div>}
                   </div>
                   <span className="flex-shrink-0 border border-current bg-white/70 px-3 py-1 text-xs font-bold uppercase tracking-wide" style={{ color: STATUS_TEXT_COLOR[Number(status ?? 0)] ?? STATUS_TEXT_COLOR[0] }}>
                     {statusLabel(status)}
@@ -731,7 +745,7 @@ export default function DealPage() {
                 </div>
 
                 {/* Key stats — ghost box, higher opacity than the parent card */}
-                <div className="grid grid-cols-4 gap-4 rounded-[10px] border border-white/80 bg-white/60 p-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 rounded-[10px] border border-white/80 bg-white/60 p-4">
                   <StatChip label="Coverage"   value={formatUSDC(coverageAmount)} />
                   <StatChip label="Coupon"     value={formatBps(couponRateBps)} />
                   <StatChip label="Term"       value={termDays ? `${termDays} days` : '—'} />
@@ -739,8 +753,14 @@ export default function DealPage() {
                 </div>
 
                 <div className="mt-[80px]">
-                  <h3 className="font-semibold text-[var(--rhodex-text-dark)] mb-4">Historical Insured Losses vs Trigger</h3>
-                  <HistoricalChart triggerType={triggerType} thresholdB={thresholdB} reportedB={reportedB} />
+                  {isApi ? (
+                    <GaugeReadings deal={deal} evidence={evidence} evidenceError={evidenceError} evidenceUrl={evidenceUrl} hasReports={hasReports} />
+                  ) : (
+                    <>
+                      <h3 className="font-semibold text-[var(--rhodex-text-dark)] mb-4">Historical Insured Losses vs Trigger</h3>
+                      <HistoricalChart triggerType={triggerType} thresholdB={thresholdB} reportedB={reportedB} />
+                    </>
+                  )}
                 </div>
               </Surface>
 
@@ -753,7 +773,7 @@ export default function DealPage() {
                   <span className="text-xs text-[var(--rhodex-text-dark-muted)]">Layer 1 of 1</span>
                 </div>
                 <p className="text-xs text-[var(--rhodex-text-dark-muted)] mb-5">
-                  {triggerType ? triggerType.label : 'Loss'} ≥ ${thresholdB}B · {formatUSDC(coverageAmount)} coverage · {formatBps(couponRateBps)} coupon · {termDays}-day term
+                  {isApi ? 'Score ≥ 1.0' : `${triggerType ? triggerType.label : 'Loss'} ≥ $${thresholdB}B`} · {formatUSDC(coverageAmount)} coverage · {formatBps(couponRateBps)} coupon · {termDays}-day term
                 </p>
 
                 {/* Phase 0: Funding */}
@@ -843,8 +863,23 @@ export default function DealPage() {
                   </div>
                 )}
 
+                {/* Phase 2 (API deals) and 5: review window */}
+                {isApi && (statusNum === 2 || statusNum === 5) && (
+                  <ReviewPanel
+                    statusNum={statusNum}
+                    review={review}
+                    latest={triggerData?.latest}
+                    threshold={bondThreshold}
+                    maxReportAge={triggerData?.maxReportAge}
+                    isConnected={isConnected}
+                    isCompany={isCompany}
+                    isBusy={isBusy}
+                    actions={actions}
+                  />
+                )}
+
                 {/* Phase 2: Active */}
-                {statusNum === 2 && (
+                {statusNum === 2 && !isApi && (
                   <div className="flex items-center gap-3 text-[var(--rhodex-text-dark-muted)] text-sm">
                     <span className="text-xl">🔒</span>
                     <span>Bond is active. Subscription closed {formatDate(subscriptionEnd)}.</span>
@@ -947,7 +982,7 @@ export default function DealPage() {
 
                   {/* Coupon claim — Active or Triggered. success tone: this is
                       value the investor can take, same as Withdraw below. */}
-                  {(statusNum === 2 || statusNum === 4) && (
+                  {(statusNum === 2 || statusNum === 4 || statusNum === 5) && (
                     <ActionButton tone="success" size="w-full py-2.5 text-sm" onClick={() => actions.claimCoupon()} disabled={isBusy} className="mb-2">
                       Claim Coupon
                     </ActionButton>
@@ -987,7 +1022,17 @@ export default function DealPage() {
               )}
 
               {/* Trigger status */}
-              {bondAddress && (
+              {bondAddress && isApi && (
+                <ApiTriggerWidget
+                  deal={deal}
+                  statusNum={statusNum}
+                  latest={triggerData?.latest}
+                  maxReportAge={triggerData?.maxReportAge}
+                  threshold={bondThreshold}
+                  specHash={valuePath}
+                />
+              )}
+              {bondAddress && !isApi && (
                 <TriggerWidget
                   triggerType={triggerType}
                   thresholdB={thresholdB}
@@ -1002,8 +1047,8 @@ export default function DealPage() {
                 />
               )}
 
-              {/* Related news */}
-              <Surface className="p-5">
+              {/* Related news: NatCat loss reports, so DEAL 000 bonds only */}
+              {!isApi && <Surface className="p-5">
                 <h3 className="font-semibold text-[var(--rhodex-text-dark)] mb-3">Related Reports</h3>
                 <div className="space-y-4">
                   {NEWS.map((n, i) => (
@@ -1020,11 +1065,11 @@ export default function DealPage() {
                     </div>
                   ))}
                 </div>
-              </Surface>
+              </Surface>}
 
               {/* Refresh */}
               <div className="text-center">
-                <button onClick={() => { refetchBond(); refetchUser(); refetchTrigger() }} className="text-xs text-[var(--rhodex-text-dark-muted)] hover:text-[var(--rhodex-text-dark)] underline">
+                <button onClick={() => { refetchBond(); refetchUser(); refetchTrigger(); refetchReview() }} className="text-xs text-[var(--rhodex-text-dark-muted)] hover:text-[var(--rhodex-text-dark)] underline">
                   Refresh data
                 </button>
               </div>

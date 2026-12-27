@@ -8,7 +8,7 @@
 import { FAMILY } from './types'
 import {
   isEvmAddress, sameEvmAddress, evmErrorName,
-  useEvmWallet, useEvmBond, useEvmTrigger, useEvmTriggerHistory, useEvmPosition,
+  useEvmWallet, useEvmBond, useEvmTrigger, useEvmTriggerHistory, useEvmPosition, useEvmReview,
   useEvmActions, useEvmTriggerActions, useEvmCreateTrigger, useEvmCreateBond, useEvmNetworkIdentity, useEvmNetwork,
 } from './evm/adapter'
 import {
@@ -137,6 +137,12 @@ export function useTriggerHistory(family, triggerAddress, reportCount, opts, net
   const evm = useEvmTriggerHistory(onFamily(family, FAMILY.EVM, triggerAddress), reportCount, opts)
   const solana = useSolanaTriggerHistory(onFamily(family, FAMILY.SOLANA, triggerAddress), reportCount, opts, network)
   return pick(family, { evm, solana })
+}
+
+/** The review window of an API-based (DEAL 011) bond. EVM only for now. */
+export function useBondReview(ref, enabled) {
+  const evm = useEvmReview(on(ref, FAMILY.EVM)?.address, enabled && ref?.family === FAMILY.EVM)
+  return ref?.family === FAMILY.EVM ? evm : { review: undefined, refetch: () => {} }
 }
 
 export function useBondPosition(ref, owner, mint) {
