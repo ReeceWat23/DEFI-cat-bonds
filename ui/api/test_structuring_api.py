@@ -25,8 +25,8 @@ def api(monkeypatch, tmp_path):
         peak = {"8518750": "14.055", "8531680": "13.231"}[source_id]
         return [Reading(datetime(y, 10, 30, tzinfo=timezone.utc), Decimal(peak if y == 2012 else "6.5"), "verified")
                 for y in range(2000, 2026)]
-    monkeypatch.setitem(src.ADAPTERS, "water_level_api", fetch)
-    monkeypatch.setitem(src.CATALOGS, "water_level_api", lambda: {
+    monkeypatch.setitem(src.ADAPTERS, "noaa_coops", fetch)
+    monkeypatch.setitem(src.CATALOGS, "noaa_coops", lambda: {
         "locations": [], "sources": [{"id": i, "name": i, "region": "NY"} for i in ("8518750", "8531680")]})
     monkeypatch.setenv("HISTORY_CACHE_DIR", str(tmp_path))
     monkeypatch.setenv("ADMIN_API_KEY", "k")
@@ -71,7 +71,7 @@ def test_bad_input_is_refused(api):
 
 def test_a_source_that_is_down_is_reported(api, monkeypatch):
     def down(): raise src.SourceError("down")
-    monkeypatch.setitem(src.CATALOGS, "water_level_api", down)
+    monkeypatch.setitem(src.CATALOGS, "noaa_coops", down)
     r = api.get("/api/structuring/products")
     assert r.status_code == 200 and r.json[0]["error"] == "down"
     assert api.post("/api/structuring/replay", json={"spec": mta()}).status_code == 502

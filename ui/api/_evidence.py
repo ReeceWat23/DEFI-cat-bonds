@@ -5,9 +5,10 @@ Both are looked up by a hash that is already on chain (the trigger's valuePath,
 the report's monitorRef), and both are checked against that hash before being
 returned, so a wrong or edited file is never served as the real one.
 
-Files are read from DEAL 011/ in the repo (deployments/, specs/, evidence/),
-or DEAL011_DIR. That works locally; the deployed site needs them in storage,
-which comes with the approvals queue (DEAL 011/PLAN.md phase 6).
+Looked for first in DEAL 011/ in the repo (deployments/, specs/, evidence/), or
+DEAL011_DIR, which is how local deals work. Then in Supabase (_store.py):
+evidence in deal_evidence, and specs in trigger_specs, approved ones only. The
+deployed site only has Supabase.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import os
 import re
 
 import _spec
+import _store
 
 _HASH = re.compile(r"[0-9a-f]{64}")
 
@@ -53,7 +55,17 @@ def find_spec(spec_hash: str) -> dict | None:
                 return spec
         except (OSError, _spec.SpecError):
             continue
-    return None
+    return _hosted(_store.approved_spec, want)
+
+
+def _hosted(read, key: str):
+    """Supabase, if it's configured. A local checkout without it just has no hosted copy."""
+    try:
+        return read(key)
+    except EnvironmentError as e:
+        if "must be set" in str(e):
+            return None
+        raise
 
 
 def find_evidence(monitor_ref: str) -> dict | None:
@@ -67,7 +79,7 @@ def find_evidence(monitor_ref: str) -> dict | None:
             continue
         if _spec.sha256(evidence) == want:
             return evidence
-    return None
+    return _hosted(_store.get_evidence, want)
 
 
 def deal_view(spec: dict) -> dict:

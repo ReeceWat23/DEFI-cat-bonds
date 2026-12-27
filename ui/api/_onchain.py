@@ -42,7 +42,7 @@ SEL_TRIGGER        = "0x7fec8d38"
 SEL_STATUS         = "0x200d2ed2"
 
 # CatBond.Status, in declaration order
-BOND_STATUSES = ("funding", "subscription", "active", "matured", "triggered")
+BOND_STATUSES = ("funding", "subscription", "active", "matured", "triggered", "in_review")   # CatBond.Status order; in_review is DEAL 011 only
 
 EVM_COMPANY_DEFAULT = "0xE1ea925Bc3Ef4706ca6a22E72FC83828098377B9"
 SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"

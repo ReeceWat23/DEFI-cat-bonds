@@ -12,7 +12,7 @@ replay number it sees or returns comes from _replay.py, never from the model.
     python3 ui/api/_agent.py --file brief.txt --json
 
 Needs Claude credentials (ANTHROPIC_API_KEY, or an `ant auth login` profile) and
-whatever the product's adapter needs (water-level-api for NOAA tide gauges).
+network access to the product's data source (NOAA).
 """
 
 import json

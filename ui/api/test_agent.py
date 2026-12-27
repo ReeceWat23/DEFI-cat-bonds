@@ -22,8 +22,8 @@ def data(monkeypatch, tmp_path):
         peak = {"8518750": "14.055", "8531680": "13.231"}[source_id]
         return [Reading(datetime(y, 10, 30, tzinfo=timezone.utc), Decimal(peak if y == 2012 else "6.5"), "verified")
                 for y in range(1990, 2026)]
-    monkeypatch.setitem(src.ADAPTERS, "water_level_api", fetch)
-    monkeypatch.setitem(src.CATALOGS, "water_level_api", lambda: {
+    monkeypatch.setitem(src.ADAPTERS, "noaa_coops", fetch)
+    monkeypatch.setitem(src.CATALOGS, "noaa_coops", lambda: {
         "locations": [{"id": "nyc", "name": "New York City", "source_ids": ["8518750"]}],
         "sources": [{"id": "8518750", "name": "The Battery", "region": "NY"},
                     {"id": "8531680", "name": "Sandy Hook", "region": "NJ"},
@@ -135,7 +135,7 @@ def test_mistakes_go_back_to_the_model_to_fix():
 def test_a_source_that_is_down_is_reported_not_raised(monkeypatch):
     def down(*a):
         raise src.SourceError("water-level-api didn't answer")
-    monkeypatch.setitem(src.ADAPTERS, "water_level_api", down)
+    monkeypatch.setitem(src.ADAPTERS, "noaa_coops", down)
     spec = mta()
     claude = FakeClaude(
         [use("source_history", product_id="noaa_water_level", version=1, source_id="8518750", metric="water_level")],

@@ -18,7 +18,7 @@ def chain_says(code):
     return rpc
 
 
-@pytest.mark.parametrize("code, name", list(enumerate(["funding", "subscription", "active", "matured", "triggered"])))
+@pytest.mark.parametrize("code, name", list(enumerate(["funding", "subscription", "active", "matured", "triggered", "in_review"])))
 def test_read_bond_status_names(monkeypatch, code, name):
     monkeypatch.setattr(onchain, "_rpc", chain_says(code))
     assert onchain.read_bond_status(NET, ADDR) == name
@@ -51,7 +51,7 @@ def patches(monkeypatch):
     return seen
 
 
-@pytest.mark.parametrize("code, legacy", [(1, 0), (2, 0), (3, 2), (4, 1)])
+@pytest.mark.parametrize("code, legacy", [(1, 0), (2, 0), (3, 2), (4, 1), (5, 0)])
 def test_refresh_keeps_legacy_status_in_step(monkeypatch, code, legacy):
     seen = patches(monkeypatch)
     monkeypatch.setattr(onchain, "_rpc", chain_says(code))

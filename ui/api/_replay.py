@@ -9,7 +9,7 @@ that, and what does each leg add? Uses the same evaluator as settlement.
 The default reads the product's history resolution (daily highs for NOAA).
 --settle evaluates the period exactly as a live bond would be.
 
-Needs water-level-api running (WATER_LEVEL_API_URL) for NOAA specs.
+NOAA specs read NOAA directly (NOAA_COOPS_URL overrides the address).
 
 Counts of past events are a sanity check, not a modelled expected loss.
 """

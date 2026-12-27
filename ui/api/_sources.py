@@ -20,6 +20,7 @@ Env:
 """
 
 import json
+import math
 import os
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -124,6 +125,118 @@ def water_level_catalog() -> dict:
         raise SourceError(f"water-level-api didn't answer ({e.__class__.__name__})") from e
 
 
+# ── Tide gauges, straight from NOAA CO-OPS ──────────────────────────────────
+#
+# The same requests water-level-api makes (its src/noaa.js), so the readings are
+# identical, without a service of our own in between: the reporter, the monitor
+# and the deployed site can all reach NOAA directly. Values are parsed the way
+# that API's JavaScript did (shortest float text), so evidence files match.
+
+_COOPS = {"6min": ("water_level", 31), "daily": ("daily_max_min", 3650)}   # product, days per request
+_COOPS_NO_DATA = "no data was found"
+
+
+def _coops_value(text) -> Decimal | None:
+    try:
+        f = float(text)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f):
+        return None
+    return Decimal(int(f)) if f.is_integer() else Decimal(repr(f))   # as JSON.stringify writes it: 5, not 5.0
+
+
+def _coops_time(text: str) -> datetime:
+    return datetime.strptime(text, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+
+
+def _coops_call(station: str, params: dict):
+    """One datagetter request: its `data`, or None when NOAA has no data for it."""
+    url = os.environ.get("NOAA_COOPS_URL", "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter")
+    query = {"station": station, **params, "datum": _WATER_LEVEL_UNITS["datum"], "time_zone": "gmt",
+             "units": _WATER_LEVEL_UNITS["units"], "format": "json", "application": "rhodex"}
+    try:
+        resp = requests.get(url, params=query, timeout=TIMEOUT)
+    except requests.RequestException as e:
+        raise SourceError(f"NOAA didn't answer ({e.__class__.__name__})") from e
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    message = str(((body or {}).get("error") or {}).get("message") or "").strip() if isinstance(body, dict) else ""
+    if resp.ok and _COOPS_NO_DATA in message.lower():
+        return None
+    if not resp.ok or not isinstance(body, dict) or body.get("error"):
+        raise SourceError(f"NOAA returned {resp.status_code}: {message or resp.reason}")
+    if not isinstance(body.get("data"), (list, dict)):
+        raise SourceError("NOAA sent an unexpected response (no data field)")
+    return body["data"]
+
+
+def _coops_daily(data) -> dict[str, Reading]:
+    """daily_max_min -> {date: the day's maximum}. NOAA may split the arrays across objects."""
+    merged = {}
+    for block in data if isinstance(data, list) else [data]:
+        merged.update(block)
+    rows = merged.get("dailyMax6Min") or merged.get("dailyMaxHourly")
+    if not isinstance(rows, list):
+        raise SourceError("NOAA sent an unexpected response (no daily maxima)")
+
+    def pick(row, field):
+        v = row.get(f"{field}6Min")
+        return v if v is not None else row.get(f"{field}Hourly")
+    return {pick(r, "date"): Reading(_coops_time(f"{pick(r, 'date')} {pick(r, 'time')}"),
+                                     _coops_value(pick(r, "value")), "verified") for r in rows}
+
+
+def noaa_coops(source_id: str, metric: str, start: datetime, end: datetime, resolution: str) -> list[Reading]:
+    """Observed water level, ft above MLLW, from NOAA. 6min: every reading in
+    [start, end]. daily: NOAA's verified daily maximum for each day, computed from
+    6-minute data where NOAA has it and from hourly heights before that."""
+    if metric != "water_level":
+        raise SourceError(f"NOAA tide gauges have no metric {metric!r}")
+    if resolution not in _COOPS:
+        raise SourceError(f"NOAA tide gauges have no resolution {resolution!r}")
+    product, chunk = _COOPS[resolution]
+    out: dict[datetime, Reading] = {}
+    day = start.date()
+    while day <= end.date():
+        last = min(end.date(), day + timedelta(days=chunk - 1))
+        if resolution == "daily":
+            dates = {"begin_date": day.strftime("%Y%m%d"), "end_date": last.strftime("%Y%m%d")}
+            by_date = {}
+            hourly = _coops_call(source_id, {"product": product, **dates})
+            six = _coops_call(source_id, {"product": product, "interval": "6", **dates})
+            by_date.update(_coops_daily(hourly) if hourly is not None else {})
+            by_date.update(_coops_daily(six) if six is not None else {})   # 6-minute wins
+            rows = by_date.values()
+        else:
+            b = start if day == start.date() else datetime.combine(day, datetime.min.time(), timezone.utc)
+            e = end if last == end.date() else datetime.combine(last, datetime.max.time(), timezone.utc)
+            data = _coops_call(source_id, {"product": product, "begin_date": b.strftime("%Y%m%d %H:%M"),
+                                           "end_date": e.strftime("%Y%m%d %H:%M")})
+            if data is not None and not isinstance(data, list):
+                raise SourceError("NOAA sent an unexpected response (data is not a list)")
+            try:
+                rows = [Reading(_coops_time(r["t"]), _coops_value(r.get("v")),
+                                "verified" if r.get("q") == "v" else "preliminary") for r in data or []]
+            except (KeyError, TypeError, ValueError) as err:
+                raise SourceError(f"NOAA sent an unexpected response ({err!r})") from err
+        for r in rows:
+            out[r.time] = r
+        day = last + timedelta(days=1)
+    return [out[t] for t in sorted(out)]
+
+
+def noaa_coops_catalog() -> dict:
+    """Every water-level station we offer, from a checked copy in _catalogs/, so it needs no network."""
+    with open(os.path.join(_CATALOG_DIR, "noaa_tide_stations.json"), encoding="utf-8") as f:
+        cat = json.load(f)
+    return {"locations": cat["locations"],
+            "sources": [{"id": s["id"], "name": s["name"], "region": s.get("state") or "",
+                         "lat": s.get("lat"), "lng": s.get("lng")} for s in cat["stations"]]}
+
+
 # ── Weather stations: NOAA NCEI daily summaries (GHCN-Daily) ─────────────────
 
 _NCEI_METRICS = {"daily_max_temp": "TMAX"}   # our metric -> GHCN element, in °F with units=standard
@@ -193,8 +306,8 @@ def ncei_catalog() -> dict:
     }
 
 
-ADAPTERS = {"water_level_api": water_level_api, "ncei_daily": ncei_daily}
-CATALOGS = {"water_level_api": water_level_catalog, "ncei_daily": ncei_catalog}
+ADAPTERS = {"noaa_coops": noaa_coops, "water_level_api": water_level_api, "ncei_daily": ncei_daily}
+CATALOGS = {"noaa_coops": noaa_coops_catalog, "water_level_api": water_level_catalog, "ncei_daily": ncei_catalog}
 
 
 def fetch_legs(spec: dict, product: dict, start: datetime, end: datetime,

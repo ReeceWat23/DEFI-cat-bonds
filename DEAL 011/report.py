@@ -230,6 +230,14 @@ def report(record_path: str, rpc: str = deploy.DEFAULT_RPC, private_key: str | N
                "all_verified": evidence["all_verified"], "monitor_ref": "0x" + ref,
                "evidence_path": path, "posted": False, "status": STATUS[state["status"]],
                "offline_legs": [leg["label"] for leg in evidence["result"]["legs"] if leg["offline"]]}
+    if not dry_run and not local:
+        # The bond page fetches the file by its hash, so it must be stored (and read
+        # back) before the hash goes on chain. Failing here posts nothing.
+        import _store
+        network = deploy.NETWORKS[chain]
+        if _store.save_evidence(evidence, network, record["trigger"], record["deal_id"]) != ref:
+            raise ReportError("the stored evidence file doesn't hash to the monitorRef")
+        summary["stored"] = True
     if not dry_run:
         deploy._cast("send", record["trigger"], "postReport(uint256,bytes32)", str(evidence["value"]),
                      "0x" + ref, "--private-key", key, rpc=rpc)

@@ -13,11 +13,23 @@ terms (who, how much, how long). This script:
      receipt proves a transaction happened, not that it set what we meant.
   5. Writes deployments/<chain id>/<deal id>.json, which the reporter reads.
 
+  6. On a live chain, lists it on the site: registers the trigger and creates
+     the bond's record, reading both back from the chain as the API does.
+
 Usage (from the repo root, with anvil running on 127.0.0.1:8545):
     python3 "DEAL 011/deploy.py" "DEAL 011/deals/mta-demo.local.json"
     python3 "DEAL 011/deploy.py" <deal.json> --check     # validate and print, no chain
 
-Only a local chain (31337) is allowed for now. Base Sepolia is phase 6.
+Base Sepolia (84532) needs more, all checked before anything is sent:
+    DEPLOYER_PK=0x... python3 "DEAL 011/deploy.py" "DEAL 011/deals/mta-surge.base-sepolia.json" \
+        --rpc https://sepolia.base.org --yes
+  - the spec must be approved in the dashboard (trigger_specs.status = approved)
+  - company and reporter must be the RHODEX company wallet, or the site won't list it
+  - a real token, a "listing" block, and a deal_id that isn't just digits
+  - --yes, since it spends gas and can't be undone
+    python3 "DEAL 011/deploy.py" --list "DEAL 011/deployments/84532/<deal>.json"   # retry the listing only
+
+Base mainnet isn't allowed yet.
 """
 
 from __future__ import annotations
@@ -37,7 +49,9 @@ import _spec  # noqa: E402
 THRESHOLD = 10**9                     # 1.0 as a 1e9 ratio: every DEAL 011 bond
 UNITS = "ratio_1e9"                   # set by ApiTrigger
 DAY = 86_400
-ALLOWED_CHAINS = {31337: "local anvil"}
+ALLOWED_CHAINS = {31337: "local anvil", 84532: "Base Sepolia"}
+LOCAL_CHAIN = 31337
+NETWORKS = {84532: "eip155:84532"}            # the site's name for each live chain
 DEFAULT_RPC = "http://127.0.0.1:8545"
 # Anvil's first default account. Only ever used on chain 31337.
 ANVIL_PK = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
@@ -47,7 +61,7 @@ _DEAL_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _FIELDS = {
     "deal_id", "spec", "spec_hash", "seller_name", "sponsor", "company", "reporter",
     "token", "token_decimals", "coupon_bps", "coverage", "min_investment",
-    "subscription_days", "term_days", "exposure", "local_fund", "local_fund_amount",
+    "subscription_days", "term_days", "exposure", "local_fund", "local_fund_amount", "listing",
 }
 _REQUIRED = {
     "deal_id", "spec", "spec_hash", "seller_name", "sponsor", "company",
@@ -197,6 +211,40 @@ def plan(deal: dict, spec: dict) -> dict:
     return env
 
 
+def company_wallet() -> str:
+    import _onchain
+    return os.environ.get("COMPANY_WALLET_EVM") or _onchain.EVM_COMPANY_DEFAULT
+
+
+def check_live(deal: dict, spec: dict, spec_status=None) -> list[str]:
+    """What a live chain needs on top of check(). spec_status(hash) -> draft /
+    approved / rejected / None; defaults to the dashboard's trigger_specs."""
+    errors = []
+    company = company_wallet()
+    if not deal.get("token"):
+        errors.append("token: a live chain needs a real token address (Base Sepolia USDC is "
+                      "0x036CbD53842c5426634e7929541eC2318f3dCF7e)")
+    for k in ("company", "reporter"):
+        if str(deal.get(k) or deal["company"]).lower() != company.lower():
+            errors.append(f"{k}: must be the RHODEX company wallet {company}; the site only lists bonds "
+                          "and triggers that wallet owns and reports to")
+    if str(deal["deal_id"]).isdigit():
+        errors.append("deal_id: not just digits on a live chain; the site would read it as an existing record's id")
+    listing = deal.get("listing")
+    if not (isinstance(listing, dict) and set(listing) <= {"cedant", "description"}
+            and all(isinstance(listing.get(k), str) and listing[k].strip() for k in ("cedant", "description"))):
+        errors.append("listing: {\"cedant\": ..., \"description\": ...} for the bond page")
+    if not errors:
+        if spec_status is None:
+            import _store
+            spec_status = _store.spec_status
+        status = spec_status(_spec.spec_hash(spec))
+        if status != "approved":
+            errors.append(f"spec: it is {status or 'not saved'} in the dashboard; a person must approve "
+                          "these exact terms before they go on a live chain")
+    return errors
+
+
 # ── the chain ────────────────────────────────────────────────────────────────
 
 def _cast(*args: str, rpc: str | None = None) -> str:
@@ -276,15 +324,23 @@ def verify(bond: str, trigger: str, env: dict, rpc: str) -> list[str]:
 
 
 def deploy(deal_path: str, rpc: str = DEFAULT_RPC, private_key: str | None = None,
-           out_dir: str | None = None) -> dict:
+           out_dir: str | None = None, confirmed: bool = False) -> dict:
     """Deploy, verify and write the record. Returns the record."""
     deal, spec = load(deal_path)
     env = plan(deal, spec)
 
     chain = chain_id(rpc)
     if chain not in ALLOWED_CHAINS:
-        raise SystemExit(f"chain {chain} isn't allowed yet; only {ALLOWED_CHAINS} (Base Sepolia is phase 6)")
-    key = private_key or os.environ.get("DEPLOYER_PK") or (ANVIL_PK if chain == 31337 else None)
+        raise SystemExit(f"chain {chain} isn't allowed yet; only {ALLOWED_CHAINS}")
+    live = chain != LOCAL_CHAIN
+    if live:
+        problems = check_live(deal, spec)
+        if problems:
+            raise SystemExit(f"can't deploy to {ALLOWED_CHAINS[chain]}:\n  " + "\n  ".join(problems))
+        if not confirmed:
+            raise SystemExit(f"this deploys to {ALLOWED_CHAINS[chain]} and spends gas. Check the plan "
+                             "(--check), then rerun with --yes")
+    key = private_key or os.environ.get("DEPLOYER_PK") or (None if live else ANVIL_PK)
     if not key:
         raise SystemExit("set DEPLOYER_PK")
 
@@ -314,6 +370,10 @@ def deploy(deal_path: str, rpc: str = DEFAULT_RPC, private_key: str | None = Non
         "company": env["COMPANY"],
         "reporter": env["REPORTER"],
         "deployed_block": int(_cast("block-number", rpc=rpc)),
+        "coverage": deal["coverage"],
+        "subscription_days": deal["subscription_days"],
+        "term_days": deal["term_days"],
+        "listing": deal.get("listing"),
     }
     out_dir = out_dir or os.path.join(HERE, "deployments", str(chain))
     os.makedirs(out_dir, exist_ok=True)
@@ -322,15 +382,59 @@ def deploy(deal_path: str, rpc: str = DEFAULT_RPC, private_key: str | None = Non
         json.dump(record, f, indent=2)
         f.write("\n")
     record["record_path"] = path
+    if live:
+        try:
+            record["site"] = list_on_site(path)
+        except Exception as e:     # the bond exists either way; the listing can be retried
+            record["site"] = {"error": f"{e.__class__.__name__}: {e}"}
     return record
+
+
+def list_on_site(record_path: str, now=None) -> dict:
+    """Registers the record's trigger and bond with the site, each read from the
+    chain first (the same checks the API runs). Safe to repeat."""
+    import _bonds as bonds
+    import _onchain as onchain
+    import _triggers as triggers
+    from datetime import datetime, timedelta, timezone
+
+    with open(record_path) as f:
+        record = json.load(f)
+    network = NETWORKS.get(record["chain_id"])
+    if not network:
+        raise SystemExit(f"chain {record['chain_id']} has no listing on the site")
+    trig = triggers.upsert_trigger(triggers.row_from_facts(
+        onchain.verify_trigger(network, record["trigger"]), scope="deal"))
+    facts = onchain.verify_bond(network, record["bond"])
+    if facts.trigger.lower() != record["trigger"].lower():
+        raise SystemExit(f"the bond settles on {facts.trigger}, not the record's trigger {record['trigger']}")
+    triggers.require_saved(network, facts.trigger)
+    start = now or datetime.now(timezone.utc)
+    maturity = start + timedelta(days=float(record["subscription_days"]) + float(record["term_days"]))
+    listing = record.get("listing") or {}
+    result = bonds.reconcile_bond(
+        network=network, environment=facts.environment, contract_address=record["bond"],
+        deal_id=facts.deal_id, trigger_address=facts.trigger,
+        product_id=record["spec"]["product"]["id"], product_version=record["spec"]["product"]["version"],
+        cedant=listing.get("cedant", ""), description=listing.get("description", ""),
+        maturity=maturity.strftime("%Y-%m-%d"), value=record["coverage"])
+    return {"network": network, "trigger_status": trig.get("status"), "bond_row": result["bond"]["id"],
+            "state": result["state"]}
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("deal", help="deal file, e.g. DEAL 011/deals/mta-demo.local.json")
+    ap.add_argument("deal", nargs="?", help="deal file, e.g. DEAL 011/deals/mta-demo.local.json")
     ap.add_argument("--rpc", default=DEFAULT_RPC)
     ap.add_argument("--check", action="store_true", help="validate and print the plan; touch no chain")
+    ap.add_argument("--yes", action="store_true", help="required to deploy to a live chain")
+    ap.add_argument("--list", metavar="RECORD", help="only (re)list a deployed bond on the site")
     args = ap.parse_args(argv)
+    if args.list:
+        print(json.dumps(list_on_site(args.list), indent=2))
+        return
+    if not args.deal:
+        ap.error("give a deal file")
 
     try:
         deal, spec = load(args.deal)
@@ -340,15 +444,24 @@ def main(argv=None):
 
     if args.check:
         print(json.dumps(env, indent=2))
+        if "listing" in deal:          # meant for a live chain: check that too
+            problems = check_live(deal, spec)
+            if problems:
+                raise SystemExit("\nnot ready for a live chain:\n  " + "\n  ".join(problems))
         print(f"\nOK: {deal['deal_id']} is ready to deploy (spec {env['SPEC_HASH'][:12]}…)")
         return
 
-    record = deploy(args.deal, rpc=args.rpc)
+    record = deploy(args.deal, rpc=args.rpc, confirmed=args.yes)
     print(f"\nVerified on chain {record['chain_id']}: every constructor value matches the plan.")
     print(f"  bond     {record['bond']}")
     print(f"  trigger  {record['trigger']}  (valuePath = spec {record['spec_hash'][:12]}…)")
     print(f"  token    {record['token']}")
     print(f"  record   {os.path.relpath(record['record_path'])}")
+    site = record.get("site")
+    if site and "error" in site:
+        print(f"\nNot listed on the site yet: {site['error']}\nFix that, then: deploy.py --list {record['record_path']}")
+    elif site:
+        print(f"  site     bond row {site['bond_row']} ({site['state']}), trigger {site['trigger_status']}")
 
 
 if __name__ == "__main__":

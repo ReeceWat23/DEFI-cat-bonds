@@ -5,10 +5,20 @@ import pytest
 
 import _evidence
 import _spec
+import _store
 from index import app
 
 DEAL = os.path.join(os.path.dirname(__file__), "..", "..", "DEAL 011")
 MTA_HASH = "3497d22db290fd528f3b61442c20f1752013551852c55c1d47c729c5eccf8cfa"
+
+
+@pytest.fixture(autouse=True)
+def hosted(monkeypatch):
+    """Supabase, stubbed: {kind: {hash: object}}. Empty unless a test fills it."""
+    rows = {"spec": {}, "evidence": {}}
+    monkeypatch.setattr(_store, "approved_spec", lambda h: rows["spec"].get(h))
+    monkeypatch.setattr(_store, "get_evidence", lambda h: rows["evidence"].get(h))
+    return rows
 
 
 @pytest.fixture
@@ -71,3 +81,24 @@ def test_routes(root):
     ref = _write_evidence(root, {"value": 7})
     assert c.get(f"/api/structuring/evidence/0x{ref}").get_json() == {"value": 7}
     assert c.get(f"/api/structuring/evidence/{'1' * 64}").status_code == 404
+
+
+def test_hosted_copies_are_found_when_the_repo_has_none(tmp_path, monkeypatch, hosted):
+    monkeypatch.setenv("DEAL011_DIR", str(tmp_path))           # an empty checkout, like Vercel
+    with open(os.path.join(DEAL, "specs", "mta-demo.v1.json")) as f:
+        spec = json.load(f)
+    assert _evidence.find_spec(MTA_HASH) is None
+    hosted["spec"][MTA_HASH] = spec
+    assert _evidence.find_spec(MTA_HASH) == spec
+    evidence = {"value": 1, "result": {"spec_hash": MTA_HASH}}
+    ref = _spec.sha256(evidence)
+    hosted["evidence"][ref] = evidence
+    assert _evidence.find_evidence(ref) == evidence
+
+
+def test_no_supabase_config_means_no_hosted_copy(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEAL011_DIR", str(tmp_path))
+    def unconfigured(h):
+        raise EnvironmentError("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY) must be set")
+    monkeypatch.setattr(_store, "approved_spec", unconfigured)
+    assert _evidence.find_spec(MTA_HASH) is None

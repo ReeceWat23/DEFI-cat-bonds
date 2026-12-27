@@ -1,0 +1,50 @@
+# DEAL 011 monitor on Base Sepolia (DEAL 011/PLAN.md §7.9).
+#
+# Every 6 hours: reads each bond in DEAL 011/deployments/84532/, posts a report
+# when one is due (stores its evidence in Supabase first), starts and finalizes
+# reviews, and updates the site's rows. Reads NOAA directly.
+#
+# A failed run means someone should look; GitHub emails the repo's watchers:
+#   exit 1  an error (data source down, report refused, a bond the monitor couldn't read)
+#   exit 2  the company has a decision to make (a review started, a correction to consider)
+#
+# Secrets (repo Settings > Secrets and variables > Actions):
+#   REPORTER_PK                 key of the RHODEX company wallet, the triggers' reporter
+#   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+#   RPC_URL_BASE_SEPOLIA        optional; defaults to the public endpoint
+#
+# GitHub only runs schedules from the default branch, so this starts once the
+# branch is merged. Before that, run the same command locally.
+
+name: DEAL 011 monitor (Base Sepolia)
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: deal011-monitor-base-sepolia
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r ui/requirements.txt
+      - name: One monitor pass
+        env:
+          REPORTER_PK: ${{ secrets.REPORTER_PK }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RPC_URL_BASE_SEPOLIA: ${{ secrets.RPC_URL_BASE_SEPOLIA }}
+        run: python3 "DEAL 011/monitor.py" --rpc "${RPC_URL_BASE_SEPOLIA:-https://sepolia.base.org}" --fail-on-action

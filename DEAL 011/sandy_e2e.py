@@ -10,7 +10,7 @@ Hurricane Sandy readings. Each scenario deploys its own bond.
   5. A data source that can't be read posts nothing.
 
 Readings come from fixtures/ (real NOAA 6-minute data) so the run doesn't
-depend on water-level-api being up. Exits non-zero on the first failure.
+depend on NOAA being up. Exits non-zero on the first failure.
 """
 
 from __future__ import annotations
@@ -198,8 +198,8 @@ def calm_term_matures(c: Chain) -> None:
 def unreadable_source_posts_nothing(c: Chain) -> None:
     path, rec = c.active_bond("offline")
     before = c.uint(rec["trigger"], "reportCount()(uint256)")
-    old = os.environ.get("WATER_LEVEL_API_URL")
-    os.environ["WATER_LEVEL_API_URL"] = "http://127.0.0.1:9"     # nothing listens here
+    old = os.environ.get("NOAA_COOPS_URL")
+    os.environ["NOAA_COOPS_URL"] = "http://127.0.0.1:9"     # nothing listens here
     try:
         report.report(path, rpc=c.rpc, start=SANDY_PERIOD[0], end=SANDY_PERIOD[1],
                       evidence_dir=os.path.join(c.workdir, "evidence"))
@@ -208,11 +208,11 @@ def unreadable_source_posts_nothing(c: Chain) -> None:
         pass
     finally:
         if old is None:
-            os.environ.pop("WATER_LEVEL_API_URL")
+            os.environ.pop("NOAA_COOPS_URL")
         else:
-            os.environ["WATER_LEVEL_API_URL"] = old
+            os.environ["NOAA_COOPS_URL"] = old
     assert c.uint(rec["trigger"], "reportCount()(uint256)") == before
-    say("water-level-api unreachable: the reporter stopped and posted nothing")
+    say("NOAA unreachable: the reporter stopped and posted nothing")
 
 
 SCENARIOS = [

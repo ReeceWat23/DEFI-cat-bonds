@@ -170,8 +170,8 @@ Each phase ends with something we can check.
 | 2 | **Structuring dashboard** (§7.1) | **Built.** Saving drafts needs the `trigger_specs` migration run in Supabase |
 | 3 | **On-chain run:** review window with tests (**done**), deploy script (**done**, §7.3), reporter (**done**, §7.4), Sandy end to end (**done**), monitor (**done**, §7.5), unit-aware UI (**done**, §7.6) | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures (**all pass**, `sandy_e2e.py`) |
 | 4 | **Second data source:** weather-station daily maximum temperature (**done**, §7.7) | It ships with a product file and adapter only, and no core changes (**met**: no core file changed) |
-| 5 | **Structuring agent** (**built**, §7.8) | It drafts a valid MTA spec from a plain-English brief (**not yet run live**: needs Claude credentials and water-level-api running) |
-| 6 | Base Sepolia, then the approvals queue in `plans/noaa-water-level/README.md` | One full deal on testnet |
+| 5 | **Structuring agent** (**built**, §7.8) | It drafts a valid MTA spec from a plain-English brief (**not yet run live**: needs Claude credentials) |
+| 6 | **Base Sepolia** (code **built**, §7.9; first deploy waits on the steps listed there), then the approvals queue in `plans/noaa-water-level/README.md` | One full deal on testnet |
 
 Phase 4 is the real test of the thesis, so the second source should be **a different kind of risk, not more water gauges**. Weather-station temperature is the best candidate: it is public, and it is the first building block for a data center cooling deal. USGS gauges can come later if a sponsor needs them.
 
@@ -185,13 +185,13 @@ Staff only, at `/structure`, linked from Admin. Same ghost theme and sections as
 2. **Structuring.** Four tabs: **Sources** (up to three), **Trigger** (a level per source on its history, all or any, event window, review window), **Replay** (years paid, closest misses, what each source adds) and **Save** (save, copy or paste the deal as JSON). Pasting is also how an agent's draft gets in.
 3. **Management.** Saved deals with approve and reject, data source status, and live triggers.
 
-**To run it:** `water-level-api` on port 3000, `python3 ui/api/index.py`, and `npm run dev` in `ui/`. Saving and reviewing deals also needs `ADMIN_API_KEY` in `.env` and `supabase/migrations/20261215000000_trigger_specs.sql` run in the Supabase SQL Editor.
+**To run it:** `python3 ui/api/index.py` and `npm run dev` in `ui/`. NOAA is read directly (§7.9). Saving and reviewing deals also needs `ADMIN_API_KEY` in `.env` and `supabase/migrations/20261215000000_trigger_specs.sql` run in the Supabase SQL Editor.
 
 Deal terms (raise, coupon, dates) and deploying come with phase 3.
 
 ### 7.2 Using the core today
 
-Start `water-level-api` (`cd ~/water-level-api/backend && npm run dev`), then from the repo root:
+From the repo root (NOAA is read directly):
 
 ```bash
 # When would this deal have paid since 1950? (about 30 seconds)
@@ -253,9 +253,9 @@ python3 "DEAL 011/sandy_e2e.py"                                                 
 | A correction returns to Active | A lower report without a reason is refused. With a reason it posts `532250000`; `settle()` then refuses and `clearReview()` returns the bond to Active |
 | An ignored review still pays | Finalizing is refused on day 44. After 45 days of company silence a stranger finalizes and the sponsor is paid |
 | A calm term matures | A review can't start. At maturity the investor withdraws 1,050,000 RDX |
-| An unreadable source posts nothing | With water-level-api unreachable the reporter stops; the report count is unchanged |
+| An unreadable source posts nothing | With NOAA unreachable the reporter stops; the report count is unchanged |
 
-Run live against water-level-api, the same Sandy period gives the same `1102583333`.
+Run live, the same Sandy period gives the same `1102583333` (through water-level-api, and again on 2026-12-27 reading NOAA directly).
 
 ### 7.5 Monitoring
 
@@ -279,7 +279,7 @@ python3 "DEAL 011/monitor.py" --loop --every 900  # keep running
 
 Alerts are printed and appended to `monitor/<chain id>/alerts.jsonl`. Tested in `test_monitor.py` against a throwaway anvil: a calm bond stays fresh, a storm starts the review and later finalizes, revised readings go to the company, a source outage posts nothing. Run live against NOAA on 2026-12-23 it posted `259416666` (The Battery 3.44 ft, Sandy Hook 3.11 ft) and the next pass found nothing due.
 
-**Not decided yet:** where it runs and where alerts go. It needs a host that stays up next to `water-level-api` (decision 5 in §8), and alerts only go to a file today; email or Slack is a small addition once we pick one.
+**Where it runs:** a GitHub Actions schedule for Base Sepolia (§7.9). A failed run is the alert: GitHub emails it. Slack can come later.
 
 ### 7.6 The bond page
 
@@ -333,7 +333,40 @@ Nothing in the spec validator, evaluator, replay, history, reporter, deploy scri
 
     python3 ui/api/_agent.py "The MTA needs cover for its lower Manhattan tunnels against a Sandy-class storm surge"
 
-NOAA tide-gauge briefs also need water-level-api running, as the dashboard does. `test_agent.py` covers the harness with a scripted fake model (no API calls).
+`test_agent.py` covers the harness with a scripted fake model (no API calls).
+
+### 7.9 Base Sepolia (phase 6)
+
+What a deal needs on a real network, built 2026-12-27. Nothing has been deployed yet: the first deploy needs the steps at the end.
+
+**NOAA directly, no water-level-api.** The tide-gauge product now uses the adapter `noaa_coops` in `ui/api/_sources.py`, which makes the same NOAA requests water-level-api made (daily maxima from 6-minute data where NOAA has it, hourly before that). Compared side by side on 2026-12-27 over about 78,000 readings (The Battery and Sandy Hook during Sandy, a recent stretch with preliminary data, and the full daily record of three gauges), every reading matched exactly, as did the station list. Sandy still settles at `1102583333`. The reporter, the monitor and the deployed site can all reach NOAA with nothing of ours in between. `water_level_api` stays registered for offline work.
+
+**Deploying** (`deploy.py`, chain 84532). Before anything is sent:
+- The spec must be **approved** in the dashboard. This is the approval step for terms: an unreviewed spec can't go on a live chain.
+- Company and reporter must be the RHODEX company wallet. The site only lists bonds and triggers that wallet owns and reports to.
+- The token must be real (Base Sepolia USDC). The deal needs a `listing` block (cedant, description). Its `deal_id` can't be all digits, or the site would read it as an existing record's id.
+- `--yes` is required, and the deployer key comes only from `DEPLOYER_PK`, never the anvil key.
+
+After the usual read-back of every constructor value, it **lists the deal on the site**. It registers the trigger (scope `deal`) and creates the bond's record, reading each back from the chain with the same checks the API runs. `deploy.py --list <record>` retries that step. The record goes in `deployments/84532/`, which is committed: it is what the monitor reads.
+
+**Evidence and terms on the site.** Reports store their evidence file in Supabase (`deal_evidence`) as the exact canonical text, and read it back, **before** posting. If storing fails, nothing is posted. The bond page finds a deal's terms in `trigger_specs` (approved only) and a report's evidence in `deal_evidence`. Both are checked against the on-chain hash before they are shown. Local files are still read first, so local deals work as before.
+
+**Status.** The site's bond status understands `in_review` (CatBond status 5). The monitor copies the chain's status and the trigger's latest report onto the site after each pass on a live chain.
+
+**Hosting the monitor.** `.github/workflows/deal011-monitor.yml` runs one pass every 6 hours. Exit 1 means an error; exit 2 (`--fail-on-action`) means the company has a decision to make, such as a review that started. Either way GitHub emails. Schedules only run from the default branch, so it starts when this branch merges.
+
+**Tests:** `test_live.py` (19): live-chain refusals, listing order, evidence stored before posting, no anvil key on a live chain, site sync. `ui/api/test_store.py` (5) covers storage, and the evidence tests cover the hosted lookups.
+
+**Limit to fix before mainnet: evidence size.** Each evidence file holds every reading since cover began, so storage grows with the square of the term. A 30-day testnet term comes to about 15 MB in total; a one-year bond would reach gigabytes. Before mainnet, store each day's readings once and have the evidence file list them by hash. That changes the evidence format, not the spec or the contracts. The testnet deal is 30 days for this reason.
+
+**First deploy, in order:**
+1. Run `supabase/migrations/20261215000000_trigger_specs.sql` (if not yet) and `20261227000000_deal011_testnet.sql` in the Supabase SQL Editor. Add `ADMIN_API_KEY` to `.env`.
+2. In the dashboard, load the MTA example, save it, and approve it.
+3. Fill in `sponsor` in `deals/mta-surge.base-sepolia.json`: your Base Sepolia wallet. It can't be the company wallet. `deploy.py <deal> --check` should then pass.
+4. Fund the deployer with a little Base Sepolia ETH, and the company wallet too: it posts the reports.
+5. `DEPLOYER_PK=… python3 "DEAL 011/deploy.py" "DEAL 011/deals/mta-surge.base-sepolia.json" --rpc https://sepolia.base.org --yes`
+6. First report: `REPORTER_PK=… python3 "DEAL 011/monitor.py" --rpc https://sepolia.base.org`, once the bond is Active (fund the coupon, invest, and wait out the 1-day subscription).
+7. For the schedule, add the secrets listed in the workflow file.
 
 ## 8. Decisions
 
@@ -357,6 +390,6 @@ NOAA tide-gauge briefs also need water-level-api running, as the dashboard does.
 | 2 | Peak or sustained level? | Peak 6-minute reading | Simplest to check; sustained can be a later `aggregate` |
 | 3 | Gauge goes offline? | Peak so far counts | Gauges fail in the events that matter; Sandy Hook did |
 | 4 | Same-event window for `all`? | 72 hours, set per deal | Covers one storm; other risks will need other values |
-| 5 | Where does `water-level-api` run? | Must be hosted before phase 6 | It only runs on localhost today |
+| 5 | Where does `water-level-api` run? | **Nowhere: the product reads NOAA directly** (2026-12-27, §7.9) | Same requests, identical readings, one less service |
 
 **Two limits to be open about.** The company posts the reports and also runs the review, so investors and sponsors are trusting us; the window makes our actions visible, not independent. And with cover starting immediately, a bond can go Active while a storm is already forecast, so staff should check the forecast before opening a deal to investors.

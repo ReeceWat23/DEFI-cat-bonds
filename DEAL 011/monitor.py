@@ -178,7 +178,28 @@ def check_bond(record_path: str, rpc: str, key: str | None = None, report_every:
             status = STATUS[report._uint(deploy.call(record["bond"], "status()(uint8)", rpc)[0])]
             _alert(log, record, "action", "the review window ended without a company decision; finalized: "
                                           + ("sponsor paid" if status == "Triggered" else "back to Active on the corrected report"))
+    if not dry_run:
+        _sync_site(record, log)
     return log
+
+
+def _sync_site(record: dict, log: list) -> None:
+    """On a live chain, copy what the chain now says onto the site's rows (the
+    bond's status, the trigger's latest report). Best effort: a failure is a warning."""
+    network = deploy.NETWORKS.get(record["chain_id"])
+    if not network:
+        return
+    try:
+        import _bonds as bonds
+        import _triggers as triggers
+        triggers.refresh_trigger(network, record["trigger"])
+        row = bonds.find_by_address(network, record["bond"])
+        if row:
+            bonds.refresh_status(row)
+        else:
+            _alert(log, record, "warn", f"not listed on the site; run deploy.py --list {record['deal_id']}'s record")
+    except Exception as e:
+        _alert(log, record, "warn", f"couldn't update the site: {e.__class__.__name__}: {e}")
 
 
 def _staleness(s: BondState) -> str:
@@ -191,7 +212,9 @@ def _staleness(s: BondState) -> str:
 
 
 def _send(to: str, sig: str, key: str | None, rpc: str) -> None:
-    deploy._cast("send", to, sig, "--private-key", key or report.ANVIL_PK, rpc=rpc)
+    if not key:
+        raise report.ReportError("set REPORTER_PK")
+    deploy._cast("send", to, sig, "--private-key", key, rpc=rpc)
 
 
 def run_once(rpc: str = deploy.DEFAULT_RPC, records: list[str] | None = None, key: str | None = None,
@@ -227,6 +250,8 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--loop", action="store_true", help="keep running")
     ap.add_argument("--every", type=int, default=900, metavar="SECONDS", help="time between passes with --loop")
+    ap.add_argument("--fail-on-action", action="store_true",
+                    help="exit 2 when the company has a decision to make, so a scheduler notifies someone")
     args = ap.parse_args(argv)
 
     while True:
@@ -237,7 +262,9 @@ def main(argv=None) -> int:
             print("nothing due")
         failed = any(r["level"] == "error" for r in log)
         if not args.loop:
-            return 1 if failed else 0
+            if failed:
+                return 1
+            return 2 if args.fail_on_action and any(r["level"] == "action" for r in log) else 0
         time.sleep(args.every)
 
 

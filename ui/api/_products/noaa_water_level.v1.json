@@ -3,7 +3,7 @@
   "version": 1,
   "status": "active",
   "name": "NOAA CO-OPS tide gauge water level",
-  "adapter": "water_level_api",
+  "adapter": "noaa_coops",
   "source_url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter",
   "auth": null,
   "max_report_age": 2,
@@ -16,5 +16,5 @@
       "replay_resolution": "daily"
     }
   },
-  "data_source_description": "NOAA tide gauges, read through our water-level-api. Readings arrive as preliminary and are verified by NOAA about a month later. max_report_age is in days, as in api/products."
+  "data_source_description": "NOAA tide gauges, read directly from NOAA's CO-OPS data API (the adapter noaa_coops; water_level_api reads the same data through our water-level-api and stays for local use). Readings arrive as preliminary and are verified by NOAA about a month later. max_report_age is in days, as in api/products."
 }
