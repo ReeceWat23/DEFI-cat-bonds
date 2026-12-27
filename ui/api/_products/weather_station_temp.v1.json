@@ -1,0 +1,20 @@
+{
+  "product_id": "weather_station_temp",
+  "version": 1,
+  "status": "active",
+  "name": "NOAA weather station daily maximum temperature",
+  "adapter": "ncei_daily",
+  "source_url": "https://www.ncei.noaa.gov/access/services/data/v1",
+  "auth": null,
+  "max_report_age": 2,
+  "metrics": {
+    "daily_max_temp": {
+      "units": "deg_f",
+      "units_label": "°F",
+      "description": "Official daily maximum air temperature at the station, degrees Fahrenheit (GHCN-Daily TMAX)",
+      "resolutions": ["daily"],
+      "replay_resolution": "daily"
+    }
+  },
+  "data_source_description": "NOAA NCEI's Global Historical Climatology Network daily summaries, read directly from NCEI's public data service (no key). Daily maximums arrive about 10 to 14 days after the day, after NOAA's quality checks; a value that fails them is treated as missing. Each day is dated at its start, so a day that began before cover started doesn't count. max_report_age is in days, as in api/products."
+}

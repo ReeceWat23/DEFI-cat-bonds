@@ -1,0 +1,13 @@
+{
+  "spec_version": 1,
+  "product": { "id": "weather_station_temp", "version": 1 },
+  "combine": "any",
+  "event_window_hours": 24,
+  "legs": [
+    {
+      "source_id": "USW00093738", "label": "Washington Dulles (Ashburn)", "metric": "daily_max_temp",
+      "aggregate": "max", "op": ">=", "threshold": "104", "units": "deg_f", "resolution": "daily"
+    }
+  ],
+  "rules": { "source_offline": "keep_peak_so_far", "review_window_days": 45 }
+}

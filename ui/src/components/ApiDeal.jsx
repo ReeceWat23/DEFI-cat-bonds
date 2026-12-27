@@ -1,6 +1,7 @@
 // Deal Page pieces for API-based (DEAL 011) bonds: the trigger described in
-// the spec's own units (feet, for NOAA), a score instead of a dollar loss, the
-// latest report's per-gauge evidence, and the review window.
+// the spec's own units (feet for tide gauges, °F for weather stations), a score
+// instead of a dollar loss, the latest report's per-source evidence, and the
+// review window.
 // DEAL 000 bonds never render these (see isApiTrigger in lib/apiDeal.js).
 
 import { ActionButton, Surface, Tag } from '../theme/primitives'
@@ -12,6 +13,7 @@ const DARK = 'text-[var(--rhodex-text-dark)]'
 const RULE = 'border-t-2 border-[var(--rhodex-text-dark)]/10'
 
 const short = (h) => (h ? `${h.slice(0, 8)}…${h.slice(-6)}` : '—')
+const day = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }) : '—')
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) + ' UTC' : '—')
 
 /** Bar from 0 to `max` with a mark at `mark`, both in score units. */
@@ -49,16 +51,16 @@ export function ApiCondition({ deal, dealError }) {
   )
 }
 
-// ── Main column: per-gauge readings from the latest evidence file ────────────
+// ── Main column: per-source readings from the latest evidence file ───────────
 
 export function GaugeReadings({ deal, evidence, evidenceError, evidenceUrl, hasReports }) {
   const legs = evidence?.result?.legs
   return (
     <div>
-      <h3 className={`font-semibold ${DARK} mb-1`}>Gauge readings vs trigger</h3>
+      <h3 className={`font-semibold ${DARK} mb-1`}>Readings vs trigger</h3>
       <p className={`text-xs ${MUTED} mb-4`}>
-        Highest readings this cover period, from the latest report. A gauge pays at its trigger level
-        {deal?.spec?.combine === 'all' && (deal?.legs?.length ?? 0) > 1 ? '; every gauge must reach its level within the same window' : ''}.
+        Highest readings this cover period, from the latest report. Each source counts at its trigger level
+        {deal?.spec?.combine === 'all' && (deal?.legs?.length ?? 0) > 1 ? '; every source must reach its level within the same window' : ''}.
       </p>
 
       {!hasReports && <p className={`text-sm ${MUTED}`}>No report posted yet.</p>}
@@ -88,7 +90,7 @@ export function GaugeReadings({ deal, evidence, evidenceError, evidenceUrl, hasR
                 <ScoreBar score={score} />
                 <div className={`flex justify-between text-[11px] ${MUTED} mt-1`}>
                   <span>
-                    {leg.offline ? 'no readings this period' : leg.peak ? `${when(leg.peak.time)} · ${leg.peak.quality}` : ''}
+                    {leg.offline ? 'no readings this period' : leg.peak ? `${spec?.resolution === 'daily' ? day(leg.peak.time) : when(leg.peak.time)} · ${leg.peak.quality}` : ''}
                   </span>
                   <span className="tabular-nums">{score === undefined ? '' : `score ${score.toFixed(3)}`}</span>
                 </div>

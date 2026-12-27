@@ -1,0 +1,167 @@
+{
+ "note": "Weather stations near major US data center markets. Ids, names, coordinates and record start checked against NOAA NCEI's station search on 2026-12-27. Any GHCN-Daily station id also works in a spec; this list is what the dashboard offers.",
+ "stations": [
+  {
+   "id": "USW00093738",
+   "name": "Washington Dulles International Airport",
+   "region": "VA",
+   "market": "Ashburn / Loudoun, VA",
+   "lat": 38.93485,
+   "lng": -77.44728,
+   "record_from": "1960-04-01"
+  },
+  {
+   "id": "USW00013740",
+   "name": "Richmond International Airport",
+   "region": "VA",
+   "market": "Richmond, VA",
+   "lat": 37.51154,
+   "lng": -77.32338,
+   "record_from": "1939-03-01"
+  },
+  {
+   "id": "USW00023183",
+   "name": "Phoenix Airport",
+   "region": "AZ",
+   "market": "Phoenix, AZ",
+   "lat": 33.4278,
+   "lng": -112.00365,
+   "record_from": "1933-06-01"
+  },
+  {
+   "id": "USW00003927",
+   "name": "Dallas-Fort Worth Airport",
+   "region": "TX",
+   "market": "Dallas-Fort Worth, TX",
+   "lat": 32.89744,
+   "lng": -97.02196,
+   "record_from": "1953-04-26"
+  },
+  {
+   "id": "USW00094846",
+   "name": "Chicago O'Hare International Airport",
+   "region": "IL",
+   "market": "Chicago, IL",
+   "lat": 41.96017,
+   "lng": -87.93164,
+   "record_from": "1958-11-01"
+  },
+  {
+   "id": "USW00013874",
+   "name": "Atlanta Hartsfield-Jackson International Airport",
+   "region": "GA",
+   "market": "Atlanta, GA",
+   "lat": 33.62972,
+   "lng": -84.44224,
+   "record_from": "1930-01-01"
+  },
+  {
+   "id": "USW00023169",
+   "name": "Harry Reid International Airport",
+   "region": "NV",
+   "market": "Las Vegas, NV",
+   "lat": 36.0719,
+   "lng": -115.16343,
+   "record_from": "1948-09-06"
+  },
+  {
+   "id": "USW00023293",
+   "name": "San Jose",
+   "region": "CA",
+   "market": "Santa Clara / San Jose, CA",
+   "lat": 37.35938,
+   "lng": -121.92444,
+   "record_from": "1998-07-04"
+  },
+  {
+   "id": "USW00014821",
+   "name": "John Glenn International Airport",
+   "region": "OH",
+   "market": "Columbus, OH",
+   "lat": 39.99068,
+   "lng": -82.87703,
+   "record_from": "1948-01-01"
+  },
+  {
+   "id": "USW00014933",
+   "name": "Des Moines International Airport",
+   "region": "IA",
+   "market": "Des Moines, IA",
+   "lat": 41.53395,
+   "lng": -93.65313,
+   "record_from": "1945-07-01"
+  },
+  {
+   "id": "USW00024229",
+   "name": "Portland International Airport",
+   "region": "OR",
+   "market": "Portland / Hillsboro, OR",
+   "lat": 45.59578,
+   "lng": -122.60919,
+   "record_from": "1938-04-01"
+  },
+  {
+   "id": "USW00023185",
+   "name": "Reno Airport",
+   "region": "NV",
+   "market": "Reno, NV",
+   "lat": 39.50769,
+   "lng": -119.76829,
+   "record_from": "1937-03-01"
+  },
+  {
+   "id": "USW00024127",
+   "name": "Salt Lake City International Airport",
+   "region": "UT",
+   "market": "Salt Lake City, UT",
+   "lat": 40.77069,
+   "lng": -111.96503,
+   "record_from": "1948-01-01"
+  },
+  {
+   "id": "USW00014942",
+   "name": "Omaha Eppley Airfield",
+   "region": "NE",
+   "market": "Omaha, NE",
+   "lat": 41.31186,
+   "lng": -95.90186,
+   "record_from": "1948-01-01"
+  },
+  {
+   "id": "USW00013904",
+   "name": "Austin Bergstrom International Airport",
+   "region": "TX",
+   "market": "Austin, TX",
+   "lat": 30.18311,
+   "lng": -97.67989,
+   "record_from": "1948-03-01"
+  },
+  {
+   "id": "USW00012960",
+   "name": "Houston Intercontinental Airport",
+   "region": "TX",
+   "market": "Houston, TX",
+   "lat": 29.98438,
+   "lng": -95.36072,
+   "record_from": "1969-06-01"
+  },
+  {
+   "id": "USW00094728",
+   "name": "New York Central Park",
+   "region": "NY",
+   "market": "New York (Central Park), NY",
+   "lat": 40.77898,
+   "lng": -73.96925,
+   "record_from": "1869-01-01"
+  },
+  {
+   "id": "USW00014739",
+   "name": "Boston Logan International Airport",
+   "region": "MA",
+   "market": "Boston, MA",
+   "lat": 42.36057,
+   "lng": -71.00975,
+   "record_from": "1936-01-01"
+  }
+ ]
+}

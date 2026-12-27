@@ -71,10 +71,10 @@ class Chain:
 
     # ── a funded, Active bond ────────────────────────────────────────────────
 
-    def active_bond(self, name: str) -> tuple[str, dict]:
+    def active_bond(self, name: str, deal: str = DEAL) -> tuple[str, dict]:
         out = os.path.join(self.workdir, name)
-        rec = deploy.deploy(DEAL, rpc=self.rpc, out_dir=out)
-        path = os.path.join(out, "mta-demo-local.json")
+        rec = deploy.deploy(deal, rpc=self.rpc, out_dir=out)
+        path = os.path.join(out, f"{rec['deal_id']}.json")
         bond, token = rec["bond"], rec["token"]
 
         budget = self.uint(bond, "requiredCouponBudget()(uint256)")

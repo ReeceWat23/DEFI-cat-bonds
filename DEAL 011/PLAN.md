@@ -1,6 +1,6 @@
 # DEAL 011: API-based deals, anchored on NOAA
 
-Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** **Phase 3 is done:** the review window, deploy script, reporter, monitor and bond page are built, and Sandy runs end to end on a local chain. Next is phase 4, a second data source. Written 2026-12-15. DEAL 011 is its own bond type, separate from DEAL 000: its contracts started as copies and now add the review window (§4.1) and `ApiTrigger`. DEAL 000 is unchanged. EVM only for now. Edit the decisions in §8 inline.
+Status: **phases 1 and 2 (the core and the structuring dashboard) are built.** **Phase 3 is done:** the review window, deploy script, reporter, monitor and bond page are built, and Sandy runs end to end on a local chain. **Phase 4 is done:** weather-station temperature, the data center building block, went in with a product file and an adapter and no core changes (§7.7). Next is phase 5, the structuring agent. Written 2026-12-15. DEAL 011 is its own bond type, separate from DEAL 000: its contracts started as copies and now add the review window (§4.1) and `ApiTrigger`. DEAL 000 is unchanged. EVM only for now. Edit the decisions in §8 inline.
 
 ## 1. The anchor thesis
 
@@ -169,7 +169,7 @@ Each phase ends with something we can check.
 | 1 | **Core:** spec validator and hash, evaluator, NOAA product file and adapter, replay | **Done.** Replaying Sandy gives `1102583333`; the table in §5 is reproduced |
 | 2 | **Structuring dashboard** (§7.1) | **Built.** Saving drafts needs the `trigger_specs` migration run in Supabase |
 | 3 | **On-chain run:** review window with tests (**done**), deploy script (**done**, §7.3), reporter (**done**, §7.4), Sandy end to end (**done**), monitor (**done**, §7.5), unit-aware UI (**done**, §7.6) | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures (**all pass**, `sandy_e2e.py`) |
-| 4 | **Second data source** | It ships with a product file and adapter only, and no core changes |
+| 4 | **Second data source:** weather-station daily maximum temperature (**done**, §7.7) | It ships with a product file and adapter only, and no core changes (**met**: no core file changed) |
 | 5 | Structuring agent | It drafts a valid MTA spec from a plain-English brief |
 | 6 | Base Sepolia, then the approvals queue in `plans/noaa-water-level/README.md` | One full deal on testnet |
 
@@ -294,6 +294,28 @@ Alerts are printed and appended to `monitor/<chain id>/alerts.jsonl`. Tested in 
 The API serves the spec and evidence by their on-chain hashes and checks each file against its hash first: `GET /api/structuring/deal/<spec hash>` and `GET /api/structuring/evidence/<monitorRef>` (`ui/api/_evidence.py`). Checked in a browser against a local chain: a crossed Sandy bond, a calm bond, the same bond in review (ghost theme), and a DEAL 000 bond unchanged.
 
 **Not yet:** the deployed site has no `DEAL 011/` folder, so evidence and specs need to move to storage (phase 6). Supabase's `rpos.chain_status` doesn't allow `in_review` yet; that matters once DEAL 011 bonds are linked to rows, also phase 6. The company buttons weren't clicked in the browser (no wallet in the test browser); the same contract calls pass on chain in `sandy_e2e.py`.
+
+### 7.7 Adding a data source (phase 4: weather-station temperature)
+
+What it took to add NOAA weather-station temperature, the building block for data center heat deals:
+
+| Added | File |
+|---|---|
+| Product file | `ui/api/_products/weather_station_temp.v1.json`: metric `daily_max_temp`, units `deg_f` (°F), daily |
+| Adapter + catalog | `ncei_daily` and `ncei_catalog` in `ui/api/_sources.py`, registered in `ADAPTERS` / `CATALOGS` |
+| Station list | `ui/api/_catalogs/weather_stations.json`: 18 stations near data center markets, each checked against NOAA's station search |
+| Example deal | `specs/ashburn-heat.v1.json`, `deals/ashburn-heat.local.json`, real readings in `fixtures/dulles_*.json` |
+
+Nothing in the spec validator, evaluator, replay, history, reporter, deploy script, monitor, contracts, dashboard or bond page changed. The dashboard offered the new source, replayed it and drew its chart in °F as soon as the product file existed; the bond page showed it in °F.
+
+**The source:** NOAA NCEI's daily summaries (GHCN-Daily `TMAX`), read directly from NCEI's public data service, no key. This is the official daily maximum, the usual reference for weather contracts. A value that fails NOAA's quality checks is treated as missing. Each day is dated at its start, so a day that began before cover doesn't count.
+
+**The example:** Washington Dulles (next to the Ashburn data center cluster), pays at **104 °F**. Since 1960 that happened in 1983, 1988 and 2011 (105 °F on 2011-07-22), about 1 year in 22; closest miss 103 °F. Reported live from NCEI, July 2011 gives `1009615384`. `test_heat.py` deploys it on a local chain: the heat wave goes into review and pays, a 95 °F summer doesn't, and the monitor starts the review by itself.
+
+**Limits to know:**
+- **Lag:** NCEI's daily values arrive about 10 to 14 days after the day (2026-12-27 showed data to 2026-12-16). Fine inside a 45-day review, but a payout follows a heat wave by weeks, not days.
+- **No real-time readings yet:** NOAA's real-time observations API keeps only about 7 days, so it can't rebuild the peak over a whole cover period on its own. Real-time needs us to keep the readings we report (the evidence files already hold them), which is a core change for later. NCEI's hourly data returned nothing for the last 90 days.
+- **Heat only:** the spec supports `max` and `>=` with positive thresholds, so a freeze trigger (minimum temperature, `<=`, below zero) and "3 days in a row above 100 °F" each need a new `aggregate` or `op`: small core changes when a deal needs them.
 
 ## 8. Decisions
 

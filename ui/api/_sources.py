@@ -21,7 +21,7 @@ Env:
 
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -124,8 +124,77 @@ def water_level_catalog() -> dict:
         raise SourceError(f"water-level-api didn't answer ({e.__class__.__name__})") from e
 
 
-ADAPTERS = {"water_level_api": water_level_api}
-CATALOGS = {"water_level_api": water_level_catalog}
+# ── Weather stations: NOAA NCEI daily summaries (GHCN-Daily) ─────────────────
+
+_NCEI_METRICS = {"daily_max_temp": "TMAX"}   # our metric -> GHCN element, in °F with units=standard
+_NCEI_CHUNK_YEARS = 10
+_CATALOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_catalogs")
+
+
+def ncei_daily(source_id: str, metric: str, start: datetime, end: datetime,
+               resolution: str) -> list[Reading]:
+    """One reading per day from NCEI's public data service. Each day is dated at
+    its start (00:00 UTC). A value that failed NOAA's quality checks (a quality
+    flag is set) comes back as a reading with no value, never as a number."""
+    element = _NCEI_METRICS.get(metric)
+    if element is None:
+        raise SourceError(f"NCEI daily summaries have no metric {metric!r}")
+    if resolution != "daily":
+        raise SourceError(f"NCEI daily summaries have no resolution {resolution!r}")
+    url = os.environ.get("NCEI_API_URL", "https://www.ncei.noaa.gov/access/services/data/v1")
+    by_day: dict[datetime, Reading] = {}
+    cursor = start.date()
+    while cursor <= end.date():
+        stop = min(end.date(), date(cursor.year + _NCEI_CHUNK_YEARS, 1, 1) - timedelta(days=1))
+        for r in _ncei_call(url, source_id, element, cursor, stop):
+            by_day[r.time] = r
+        cursor = stop + timedelta(days=1)
+    return [by_day[t] for t in sorted(by_day) if start <= t <= end]
+
+
+def _ncei_call(url: str, station: str, element: str, start, end) -> list[Reading]:
+    params = {"dataset": "daily-summaries", "stations": station, "dataTypes": element,
+              "startDate": start.isoformat(), "endDate": end.isoformat(),
+              "units": "standard", "format": "json", "includeAttributes": "true"}
+    try:
+        resp = requests.get(url, params=params, timeout=TIMEOUT)
+        body = json.loads(resp.text, parse_float=Decimal) if resp.status_code == 200 else None
+    except (requests.RequestException, ValueError) as e:
+        raise SourceError(f"NCEI didn't answer ({e.__class__.__name__})") from e
+    if resp.status_code != 200:
+        raise SourceError(f"NCEI returned {resp.status_code}: {resp.text[:200]}")
+    if not isinstance(body, list):
+        raise SourceError("NCEI sent an unexpected response (not a list)")
+    out = []
+    try:
+        for row in body:
+            if row.get("STATION") != station:
+                raise SourceError(f"NCEI answered for station {row.get('STATION')!r}, not {station!r}")
+            day = parse_time(row["DATE"])
+            raw = row.get(element)
+            # Attributes are "measurement flag, quality flag, source flag, time".
+            qflag = (row.get(f"{element}_ATTRIBUTES") or ",,").split(",")[1].strip()
+            value = None if raw in (None, "") or qflag else Decimal(str(raw).strip())
+            out.append(Reading(day, value, "verified"))
+    except (KeyError, TypeError, ValueError, ArithmeticError, IndexError) as e:
+        raise SourceError(f"NCEI sent an unexpected response ({e!r})") from e
+    return out
+
+
+def ncei_catalog() -> dict:
+    """The stations the dashboard offers, grouped by data center market. From a
+    checked list in _catalogs/, so it needs no network."""
+    with open(os.path.join(_CATALOG_DIR, "weather_stations.json"), encoding="utf-8") as f:
+        stations = json.load(f)["stations"]
+    return {
+        "locations": [{"id": s["id"].lower(), "name": s["market"], "source_ids": [s["id"]]} for s in stations],
+        "sources": [{"id": s["id"], "name": s["name"], "region": s["region"], "lat": s["lat"], "lng": s["lng"]}
+                    for s in stations],
+    }
+
+
+ADAPTERS = {"water_level_api": water_level_api, "ncei_daily": ncei_daily}
+CATALOGS = {"water_level_api": water_level_catalog, "ncei_daily": ncei_catalog}
 
 
 def fetch_legs(spec: dict, product: dict, start: datetime, end: datetime,
