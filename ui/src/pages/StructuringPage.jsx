@@ -8,6 +8,7 @@ import SourcePicker from '../components/structuring/SourcePicker'
 import TriggerEditor from '../components/structuring/TriggerEditor'
 import ReplayPanel, { ReplaySummary } from '../components/structuring/ReplayPanel'
 import SavePanel from '../components/structuring/SavePanel'
+import AgentPanel from '../components/structuring/AgentPanel'
 import Management from '../components/structuring/Management'
 import { Note, SubTabs } from '../components/structuring/ui'
 import {
@@ -19,7 +20,7 @@ import {
 
 const STORAGE_KEY = 'rhodex_structuring_draft'
 const TABS = [
-  { id: 'sources', title: 'Sources' }, { id: 'trigger', title: 'Trigger' },
+  { id: 'agent', title: 'Agent' }, { id: 'sources', title: 'Sources' }, { id: 'trigger', title: 'Trigger' },
   { id: 'replay', title: 'Replay' }, { id: 'save', title: 'Save' },
 ]
 
@@ -73,12 +74,13 @@ function Structuring({ products, product, draft, setDraft, replay, onSaved }) {
     <div className="pt-2">
       <SubTabs label="Structuring" tabs={TABS} active={tab} onChange={setTab} />
       <div className="flex flex-wrap items-center justify-between gap-3 py-4 mb-2">
-        <ReplaySummary replay={replay} loadingLabel={spec.legs.find(l => l.threshold === '' && filling.some(f => f.id === l.source_id))?.label} />
+        {tab === 'agent' ? <span /> : <ReplaySummary replay={replay} loadingLabel={spec.legs.find(l => l.threshold === '' && filling.some(f => f.id === l.source_id))?.label} />}
         <div className="flex gap-2">
-          <GhostButton onClick={() => setDraft(d => ({ ...d, name: 'MTA storm surge', spec: MTA_EXAMPLE }))}>Load MTA example</GhostButton>
-          <GhostButton onClick={() => { setDraft(d => ({ ...d, name: '', notes: '', spec: newSpec(product) })); setTab('sources') }}>Clear</GhostButton>
+          <GhostButton onClick={() => setDraft(d => ({ ...d, name: 'MTA storm surge', authorKind: 'person', spec: MTA_EXAMPLE }))}>Load MTA example</GhostButton>
+          <GhostButton onClick={() => { setDraft(d => ({ ...d, name: '', notes: '', authorKind: 'person', spec: newSpec(product) })); setTab('sources') }}>Clear</GhostButton>
         </div>
       </div>
+      {tab === 'agent' && <AgentPanel onLoad={r => { setDraft(d => ({ ...d, name: r.name, notes: r.notes, author: r.author, authorKind: 'agent', spec: r.spec })); setTab('trigger') }} />}
       {tab === 'sources' && <SourcePicker products={products} product={product} spec={spec} onToggle={toggle} onProduct={p => setSpec(newSpec(p))} />}
       {tab === 'trigger' && <TriggerEditor spec={spec} product={product} onChange={setSpec} />}
       {tab === 'replay' && <ReplayPanel replay={replay} />}

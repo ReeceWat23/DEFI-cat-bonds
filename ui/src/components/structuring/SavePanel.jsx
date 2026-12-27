@@ -15,7 +15,7 @@ export default function SavePanel({ draft, problems, onMeta, onSpec, onSaved }) 
   async function save() {
     setBusy(true); setMessage(null)
     try {
-      const row = await saveDraft({ spec: draft.spec, name: draft.name, notes: draft.notes, author: draft.author })
+      const row = await saveDraft({ spec: draft.spec, name: draft.name, notes: draft.notes, author: draft.author, authorKind: draft.authorKind ?? 'person' })
       setMessage({ ok: true, text: `Saved. Terms ID ${row.hash.slice(0, 12)}. Review it in Management.` })
       onSaved()
     } catch (e) { setMessage({ ok: false, text: e.message }) }

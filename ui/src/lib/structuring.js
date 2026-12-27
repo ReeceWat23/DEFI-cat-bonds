@@ -35,6 +35,7 @@ async function call(path, { body, keyed = false, signal } = {}) {
 export const listProducts = () => call('/products')
 export const validateText = text => call('/validate', { body: { text } })
 export const replaySpec = (spec, signal) => call('/replay', { body: { spec }, signal })
+export const draftWithAgent = brief => call('/agent', { body: { brief }, keyed: true })
 export const listDrafts = () => call('/specs', { keyed: true })
 export const saveDraft = draft => call('/specs', { body: draft, keyed: true })
 export const decideDraft = (hash, decision) => call(`/specs/${hash}/decision`, { body: decision, keyed: true })

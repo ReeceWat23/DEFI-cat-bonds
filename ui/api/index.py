@@ -48,6 +48,7 @@ import requests
 from flask import Flask, jsonify, request
 
 sys.path.insert(0, os.path.dirname(__file__))
+import _agent  # noqa: E402
 import _bonds as bonds  # noqa: E402
 import _drafts as drafts  # noqa: E402
 import _evidence  # noqa: E402
@@ -380,6 +381,27 @@ def structuring_replay():
     product = _spec.get_product(spec["product"]["id"], spec["product"]["version"])
     readings = [history.get(product, leg["source_id"], leg["metric"]) for leg in spec["legs"]]
     return jsonify(_replay.replay(spec, readings, history.START, history._now()))
+
+
+@app.post(f"{P}/structuring/agent")
+def structuring_agent():
+    """Admin: a plain-English brief -> the structuring agent's draft spec, its
+    reasons and our own replay of it. Saves nothing; a person reviews and saves."""
+    denied = _admin_key_error()
+    if denied:
+        return denied
+    try:
+        return jsonify(_agent.draft(str(_json_body().get("brief", ""))))
+    except _agent.AgentError as e:
+        return jsonify({"error": str(e)}), 422
+    except _agent.anthropic.AuthenticationError:
+        return jsonify({"error": "Claude rejected the server's credentials; check ANTHROPIC_API_KEY"}), 503
+    except _agent.anthropic.APIConnectionError:
+        return jsonify({"error": "couldn't reach Claude; try again"}), 502
+    except _agent.anthropic.APIStatusError as e:
+        return jsonify({"error": f"Claude returned {e.status_code}: {e.message}"}), 502
+    except _agent.anthropic.AnthropicError as e:   # e.g. no credentials on the server
+        return jsonify({"error": f"the agent can't run here: {e}"}), 503
 
 
 @app.get(f"{P}/structuring/specs")

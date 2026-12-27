@@ -170,7 +170,7 @@ Each phase ends with something we can check.
 | 2 | **Structuring dashboard** (§7.1) | **Built.** Saving drafts needs the `trigger_specs` migration run in Supabase |
 | 3 | **On-chain run:** review window with tests (**done**), deploy script (**done**, §7.3), reporter (**done**, §7.4), Sandy end to end (**done**), monitor (**done**, §7.5), unit-aware UI (**done**, §7.6) | On local Anvil: Sandy goes into review and pays, a corrected report returns to Active, an ignored review still pays, a calm week matures (**all pass**, `sandy_e2e.py`) |
 | 4 | **Second data source:** weather-station daily maximum temperature (**done**, §7.7) | It ships with a product file and adapter only, and no core changes (**met**: no core file changed) |
-| 5 | Structuring agent | It drafts a valid MTA spec from a plain-English brief |
+| 5 | **Structuring agent** (**built**, §7.8) | It drafts a valid MTA spec from a plain-English brief (**not yet run live**: needs Claude credentials and water-level-api running) |
 | 6 | Base Sepolia, then the approvals queue in `plans/noaa-water-level/README.md` | One full deal on testnet |
 
 Phase 4 is the real test of the thesis, so the second source should be **a different kind of risk, not more water gauges**. Weather-station temperature is the best candidate: it is public, and it is the first building block for a data center cooling deal. USGS gauges can come later if a sponsor needs them.
@@ -316,6 +316,24 @@ Nothing in the spec validator, evaluator, replay, history, reporter, deploy scri
 - **Lag:** NCEI's daily values arrive about 10 to 14 days after the day (2026-12-27 showed data to 2026-12-16). Fine inside a 45-day review, but a payout follows a heat wave by weeks, not days.
 - **No real-time readings yet:** NOAA's real-time observations API keeps only about 7 days, so it can't rebuild the peak over a whole cover period on its own. Real-time needs us to keep the readings we report (the evidence files already hold them), which is a core change for later. NCEI's hourly data returned nothing for the last 90 days.
 - **Heat only:** the spec supports `max` and `>=` with positive thresholds, so a freeze trigger (minimum temperature, `<=`, below zero) and "3 days in a row above 100 °F" each need a new `aggregate` or `op`: small core changes when a deal needs them.
+
+### 7.8 The structuring agent (phase 5)
+
+`ui/api/_agent.py`, the Agent tab on the dashboard, and `POST /api/structuring/agent` (admin key). A person writes a brief in plain English; the agent returns a draft spec, a name, a summary, why it chose that structure, and for each leg why that source and why that level.
+
+**What it can use:** six tools, all read-only: `list_products`, `search_sources`, `source_history` (yearly peaks from the same history the dashboard charts), `validate_spec`, `replay_spec` (the dashboard's replay, exactly), and `submit_draft`, which checks the draft is valid and has a reason for every leg before accepting it. It has no tool that saves, approves, deploys, reports or reaches any URL.
+
+**Numbers are ours:** after it submits, the server replays the draft again and returns that replay. The dashboard shows only that replay, labelled as ours.
+
+**A person stays in charge:** "Review this draft" loads it into the Trigger, Replay and Save tabs like any other draft. Saving records it with `author_kind: agent`, so Management marks it "(agent)". It then goes through the same approve or reject step as a person's draft.
+
+**How it runs:** Claude Opus 5.6 (`claude-opus-5-6`) through the Anthropic Python SDK, effort `high`, prompt caching across turns, Anthropic's server-side fallback if a request is refused, strict tool schemas, and at most 24 model calls per brief. A draft takes a minute or two; the result reports the tokens used. Opus 5.6 needs 30-day data retention on the Claude account. The brief and the tool results (public NOAA data) go to Anthropic; no keys or customer data do.
+
+**Run it:** set `ANTHROPIC_API_KEY` in `.env` (or sign in with the `ant` CLI), then use the Agent tab, or
+
+    python3 ui/api/_agent.py "The MTA needs cover for its lower Manhattan tunnels against a Sandy-class storm surge"
+
+NOAA tide-gauge briefs also need water-level-api running, as the dashboard does. `test_agent.py` covers the harness with a scripted fake model (no API calls).
 
 ## 8. Decisions
 
