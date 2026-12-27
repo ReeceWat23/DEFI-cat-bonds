@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { hasAdminKey } from '../../lib/bondRecord'
 import { decideDraft, listDrafts } from '../../lib/structuring'
-import TriggerDirectory from '../TriggerDirectory'
+import LiveDeals from './LiveDeals'
 import { GhostButton } from '../build-bond/primitives'
 import { INPUT, Note, SubTabs, Tag } from './ui'
 
@@ -81,7 +80,7 @@ function Sources({ products }) {
   )
 }
 
-const TABS = [{ id: 'drafts', title: 'Saved deals' }, { id: 'sources', title: 'Data sources' }, { id: 'live', title: 'Live triggers' }]
+const TABS = [{ id: 'drafts', title: 'Saved deals' }, { id: 'live', title: 'Live deals' }, { id: 'sources', title: 'Data sources' }]
 
 export default function Management({ products, onEdit, savedCount }) {
   const [tab, setTab] = useState('drafts')
@@ -91,9 +90,7 @@ export default function Management({ products, onEdit, savedCount }) {
       <div className="pt-6">
         {tab === 'drafts' && <Drafts onEdit={onEdit} savedCount={savedCount} />}
         {tab === 'sources' && <Sources products={products} />}
-        {tab === 'live' && <TriggerDirectory renderDetail={() => (
-          <Link to="/admin" className="text-sm underline text-[var(--wkb-ink-muted)] hover:text-[var(--wkb-ink)]">Open Admin to post a report</Link>
-        )} />}
+        {tab === 'live' && <LiveDeals />}
       </div>
     </div>
   )

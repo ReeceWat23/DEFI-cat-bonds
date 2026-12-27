@@ -374,7 +374,7 @@ The first version (§7.1) covers drafting: sources, trigger, replay, agent, save
 
 In build order:
 
-1. **Live deals** (Management, replacing "Live triggers"). One row per deployed API deal, on every network:
+1. **Live deals** (**built** 2026-12-27; Management, replacing "Live triggers"). One row per deployed API deal, on every network:
    - its status, including In review with the days left
    - its current score against 1.0
    - how old the last report is against `max_report_age`, flagged when stale
@@ -382,6 +382,8 @@ In build order:
    - links to the evidence and the bond page
 
    Data: a new `GET /api/structuring/live`, joining the site's bond and trigger rows with the latest evidence. Staff see what the monitor sees, without a terminal.
+
+   As built: `ui/api/_live.py` finds the site's listed bonds on API triggers, plus local deployment records when not on Vercel. It reads each bond from its chain: status, review, latest report, product config. Terms and evidence come by their on-chain hashes. It caches for 30 seconds; Refresh skips the cache. Each deal lists what needs attention: in review with days left, crossed but no review started, stale, no report yet, a gauge with no readings, terms or evidence missing. A bond that can't be read is listed with its reason, not hidden. The bond page now opens from `/deal?bond=0x…`. Tests: `test_live_deals.py` (8).
 2. **Readings over time.** A chart of each gauge across the cover period against its threshold, with every report marked, built from the evidence files. It goes on Live deals first. The bond page reuses it.
 3. **Deal terms and deploy.** The Save tab gains the money terms (sponsor, coverage, minimum, coupon, subscription and term days, cedant, description) and the network. Once the spec is approved, it produces the deal file `deploy.py` reads, shows the exact command, and runs the same checks as `--check`. Deploying from the browser with a wallet, as Admin does for DEAL 000, can come after testnet.
 4. **Readiness matrix.** Products × networks: is there a live, fresh deal, and is the product's source answering?

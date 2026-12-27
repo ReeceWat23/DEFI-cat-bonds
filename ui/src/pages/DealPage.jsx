@@ -508,7 +508,9 @@ export default function DealPage() {
   const { address, isConnected } = useWallet(bondRef?.family)
 
   useEffect(() => {
-    const saved = localStorage.getItem('catbond_address')
+    // ?bond=0x… (links from the structuring dashboard) wins over the last bond viewed.
+    const linked = new URLSearchParams(window.location.search).get('bond')
+    const saved = linked && makeBondRef(linked) ? linked : localStorage.getItem('catbond_address')
     if (!saved || !makeBondRef(saved)) return
     setBondInput(saved)
     resolveBondRef(saved).then(ref => ref && setBondRef(ref))

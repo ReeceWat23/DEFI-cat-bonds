@@ -26,6 +26,7 @@ Structuring dashboard (API-based deals, DEAL 011/PLAN.md):
   GET  /api/structuring/history?product=&version=&source=&metric=    yearly peaks
   POST /api/structuring/validate {text}           POST /api/structuring/replay {spec}
   GET  /api/structuring/specs                     POST /api/structuring/specs        (admin key)
+  GET  /api/structuring/live                      every deployed API deal, read from its chain
   POST /api/structuring/specs/<hash>/decision     (admin key)
 
 No CORS headers: the page and the API share an origin on Vercel. Local dev
@@ -53,6 +54,7 @@ import _bonds as bonds  # noqa: E402
 import _drafts as drafts  # noqa: E402
 import _evidence  # noqa: E402
 import _history as history  # noqa: E402
+import _live  # noqa: E402
 import _onchain as onchain  # noqa: E402
 import _replay  # noqa: E402
 import _sources  # noqa: E402
@@ -433,6 +435,13 @@ def structuring_deal(spec_hash):
     if spec is None:
         return jsonify({"error": "no spec with that hash here"}), 404
     return jsonify(_evidence.deal_view(spec))
+
+
+@app.get(f"{P}/structuring/live")
+def structuring_live():
+    """Public: every deployed API deal, read live from its chain, with its terms
+    and latest evidence. ?fresh=1 skips the 30-second cache."""
+    return jsonify(_live.live_deals(fresh=request.args.get("fresh") == "1"))
 
 
 @app.get(f"{P}/structuring/evidence/<monitor_ref>")

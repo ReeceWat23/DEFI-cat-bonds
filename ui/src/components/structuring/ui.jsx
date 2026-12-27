@@ -38,7 +38,11 @@ const STATUS = {
   connected: 'bg-green-50 text-green-700 border-green-200',
   'not reachable': 'bg-red-50 text-red-700 border-red-200',
   soon: 'bg-transparent text-[var(--wkb-ink-muted)] border-[var(--wkb-hairline)]',
+  active: 'bg-green-50 text-green-700 border-green-200',
+  in_review: 'bg-amber-50 text-amber-800 border-amber-200',
+  triggered: 'bg-blue-50 text-blue-800 border-blue-200',
+  matured: 'bg-gray-100 text-gray-700 border-gray-200',
 }
-export function Tag({ status }) {
-  return <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs capitalize ${STATUS[status] ?? STATUS.soon}`}>{status}</span>
+export function Tag({ status, label }) {
+  return <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs ${label ? '' : 'capitalize'} ${STATUS[status] ?? STATUS.soon}`}>{label ?? status}</span>
 }
