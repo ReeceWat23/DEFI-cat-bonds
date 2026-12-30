@@ -222,7 +222,8 @@ def check_live(deal: dict, spec: dict, spec_status=None) -> list[str]:
     errors = []
     company = company_wallet()
     if not deal.get("token"):
-        errors.append("token: a live chain needs a real token address (Base Sepolia USDC is "
+        errors.append("token: a live chain needs a real token address (on Base Sepolia: RDX "
+                      "0xFF1B1F6CAF27C50e51f88D59477B6ac985aba643, or USDC "
                       "0x036CbD53842c5426634e7929541eC2318f3dCF7e)")
     for k in ("company", "reporter"):
         if str(deal.get(k) or deal["company"]).lower() != company.lower():

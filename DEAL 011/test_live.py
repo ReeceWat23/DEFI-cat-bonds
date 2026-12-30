@@ -30,11 +30,10 @@ def sepolia_deal():
 
 # ── what a live chain needs ──────────────────────────────────────────────────
 
-def test_the_sepolia_deal_is_ready_once_the_sponsor_is_filled_in():
+def test_the_sepolia_deal_is_ready():
     deal, spec = deploy.load(SEPOLIA_DEAL)
-    assert "sponsor: not an address" in deploy.check(deal, spec)        # the placeholder
-    deal, spec = sepolia_deal()
     assert deploy.check(deal, spec) == [] and deploy.check_live(deal, spec, approved) == []
+    assert deal["token"] == "0xFF1B1F6CAF27C50e51f88D59477B6ac985aba643"     # RDX on Base Sepolia
 
 
 @pytest.mark.parametrize("change, problem", [

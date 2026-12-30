@@ -344,7 +344,7 @@ What a deal needs on a real network, built 2026-12-27. Nothing has been deployed
 **Deploying** (`deploy.py`, chain 84532). Before anything is sent:
 - The spec must be **approved** in the dashboard. This is the approval step for terms: an unreviewed spec can't go on a live chain.
 - Company and reporter must be the RHODEX company wallet. The site only lists bonds and triggers that wallet owns and reports to.
-- The token must be real (Base Sepolia USDC). The deal needs a `listing` block (cedant, description). Its `deal_id` can't be all digits, or the site would read it as an existing record's id.
+- The token must be a real deployed token. The MTA testnet deal uses RDX, the RHODEX test dollar on Base Sepolia (`0xFF1B1F6CAF27C50e51f88D59477B6ac985aba643`, 6 decimals): plenty in the demo wallets to size it like a real deal ($100M cover, $250k minimum). Base Sepolia USDC works too. The deal needs a `listing` block (cedant, description). Its `deal_id` can't be all digits, or the site would read it as an existing record's id.
 - `--yes` is required, and the deployer key comes only from `DEPLOYER_PK`, never the anvil key.
 
 After the usual read-back of every constructor value, it **lists the deal on the site**. It registers the trigger (scope `deal`) and creates the bond's record, reading each back from the chain with the same checks the API runs. `deploy.py --list <record>` retries that step. The record goes in `deployments/84532/`, which is committed: it is what the monitor reads.
