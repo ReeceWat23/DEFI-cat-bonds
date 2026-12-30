@@ -1,5 +1,6 @@
 {
   "deal_id": "mta-surge-sepolia-1",
+  "chain_id": 84532,
   "spec": "../specs/mta-demo.v1.json",
   "spec_hash": "3497d22db290fd528f3b61442c20f1752013551852c55c1d47c729c5eccf8cfa",
   "seller_name": "NYC storm surge (testnet)",

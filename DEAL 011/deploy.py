@@ -21,8 +21,9 @@ Usage (from the repo root, with anvil running on 127.0.0.1:8545):
     python3 "DEAL 011/deploy.py" <deal.json> --check     # validate and print, no chain
 
 Base Sepolia (84532) needs more, all checked before anything is sent:
-    DEPLOYER_PK=0x... python3 "DEAL 011/deploy.py" "DEAL 011/deals/mta-surge.base-sepolia.json" \
-        --rpc https://sepolia.base.org --yes
+    DEPLOYER_PK=0x... python3 "DEAL 011/deploy.py" "DEAL 011/deals/mta-surge.base-sepolia.json" --yes
+  - the deal's "chain_id" picks the chain (RPC_URL_BASE_SEPOLIA, else the public
+    endpoint); an --rpc on any other chain is refused before anything is sent
   - the spec must be approved in the dashboard (trigger_specs.status = approved)
   - company and reporter must be the RHODEX company wallet, or the site won't list it
   - a real token, a "listing" block, and a deal_id that isn't just digits
@@ -52,6 +53,8 @@ DAY = 86_400
 ALLOWED_CHAINS = {31337: "local anvil", 84532: "Base Sepolia"}
 LOCAL_CHAIN = 31337
 NETWORKS = {84532: "eip155:84532"}            # the site's name for each live chain
+# Where a deal that names its chain goes when --rpc isn't given.
+CHAIN_RPCS = {84532: ("RPC_URL_BASE_SEPOLIA", "https://sepolia.base.org")}
 DEFAULT_RPC = "http://127.0.0.1:8545"
 # Anvil's first default account. Only ever used on chain 31337.
 ANVIL_PK = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
@@ -62,6 +65,7 @@ _FIELDS = {
     "deal_id", "spec", "spec_hash", "seller_name", "sponsor", "company", "reporter",
     "token", "token_decimals", "coupon_bps", "coverage", "min_investment",
     "subscription_days", "term_days", "exposure", "local_fund", "local_fund_amount", "listing",
+    "chain_id",
 }
 _REQUIRED = {
     "deal_id", "spec", "spec_hash", "seller_name", "sponsor", "company",
@@ -139,6 +143,8 @@ def check(deal: dict, spec: dict) -> list[str]:
     if isinstance(deal["sponsor"], str) and deal["sponsor"].lower() == str(deal["company"]).lower():
         errors.append("sponsor and company must be different wallets")
 
+    if "chain_id" in deal and deal["chain_id"] not in ALLOWED_CHAINS:
+        errors.append(f"chain_id: one of {sorted(ALLOWED_CHAINS)}")
     decimals = deal.get("token_decimals", 6)
     if not (_whole(decimals) and 0 <= decimals <= 18):
         errors.append("token_decimals: whole number 0 to 18")
@@ -324,6 +330,14 @@ def verify(bond: str, trigger: str, env: dict, rpc: str) -> list[str]:
     return problems
 
 
+def rpc_for(deal: dict) -> str:
+    """The RPC for the chain a deal names; local anvil when it names none."""
+    if deal.get("chain_id") in CHAIN_RPCS:
+        env_key, public = CHAIN_RPCS[deal["chain_id"]]
+        return os.environ.get(env_key) or public
+    return DEFAULT_RPC
+
+
 def deploy(deal_path: str, rpc: str = DEFAULT_RPC, private_key: str | None = None,
            out_dir: str | None = None, confirmed: bool = False) -> dict:
     """Deploy, verify and write the record. Returns the record."""
@@ -333,6 +347,10 @@ def deploy(deal_path: str, rpc: str = DEFAULT_RPC, private_key: str | None = Non
     chain = chain_id(rpc)
     if chain not in ALLOWED_CHAINS:
         raise SystemExit(f"chain {chain} isn't allowed yet; only {ALLOWED_CHAINS}")
+    meant = deal.get("chain_id")
+    if meant is not None and meant != chain:
+        raise SystemExit(f"this deal is for {ALLOWED_CHAINS.get(meant, meant)} (chain {meant}), but "
+                         f"{rpc} is {ALLOWED_CHAINS[chain]} (chain {chain}). Nothing was sent.")
     live = chain != LOCAL_CHAIN
     if live:
         problems = check_live(deal, spec)
@@ -426,7 +444,7 @@ def list_on_site(record_path: str, now=None) -> dict:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("deal", nargs="?", help="deal file, e.g. DEAL 011/deals/mta-demo.local.json")
-    ap.add_argument("--rpc", default=DEFAULT_RPC)
+    ap.add_argument("--rpc", help="default: the deal's own chain (chain_id), else local anvil")
     ap.add_argument("--check", action="store_true", help="validate and print the plan; touch no chain")
     ap.add_argument("--yes", action="store_true", help="required to deploy to a live chain")
     ap.add_argument("--list", metavar="RECORD", help="only (re)list a deployed bond on the site")
@@ -452,7 +470,7 @@ def main(argv=None):
         print(f"\nOK: {deal['deal_id']} is ready to deploy (spec {env['SPEC_HASH'][:12]}…)")
         return
 
-    record = deploy(args.deal, rpc=args.rpc, confirmed=args.yes)
+    record = deploy(args.deal, rpc=args.rpc or rpc_for(deal), confirmed=args.yes)
     print(f"\nVerified on chain {record['chain_id']}: every constructor value matches the plan.")
     print(f"  bond     {record['bond']}")
     print(f"  trigger  {record['trigger']}  (valuePath = spec {record['spec_hash'][:12]}…)")

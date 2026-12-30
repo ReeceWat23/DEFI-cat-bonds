@@ -88,6 +88,23 @@ def test_mainnet_is_not_allowed(no_chain, monkeypatch):
         deploy.deploy(no_chain, rpc="x", confirmed=True)
 
 
+
+def test_a_sepolia_deal_never_lands_on_another_chain(no_chain, monkeypatch):
+    # What happened once: no --rpc, so it went to the local anvil, where nothing is checked.
+    monkeypatch.setattr(deploy, "chain_id", lambda rpc: 31337)
+    with pytest.raises(SystemExit, match="this deal is for Base Sepolia.*Nothing was sent"):
+        deploy.deploy(no_chain, rpc=deploy.DEFAULT_RPC, private_key=deploy.ANVIL_PK)
+
+
+def test_the_deal_picks_its_own_rpc(monkeypatch):
+    deal, spec = sepolia_deal()
+    monkeypatch.delenv("RPC_URL_BASE_SEPOLIA", raising=False)
+    assert deploy.rpc_for(deal) == "https://sepolia.base.org"
+    monkeypatch.setenv("RPC_URL_BASE_SEPOLIA", "https://rpc.example")
+    assert deploy.rpc_for(deal) == "https://rpc.example"
+    assert deploy.rpc_for({k: v for k, v in deal.items() if k != "chain_id"}) == deploy.DEFAULT_RPC
+    assert "chain_id: one of [31337, 84532]" in deploy.check({**deal, "chain_id": 8453}, spec)
+
 # ── listing on the site ──────────────────────────────────────────────────────
 
 @pytest.fixture
