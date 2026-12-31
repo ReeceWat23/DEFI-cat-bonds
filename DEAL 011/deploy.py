@@ -421,7 +421,9 @@ def list_on_site(record_path: str, now=None) -> dict:
         record = json.load(f)
     network = NETWORKS.get(record["chain_id"])
     if not network:
-        raise SystemExit(f"chain {record['chain_id']} has no listing on the site")
+        raise SystemExit(f"chain {record['chain_id']} ({ALLOWED_CHAINS.get(record['chain_id'], 'unknown')}) "
+                         "isn't listed on the site; only live chains are. Deploy the deal to Base "
+                         "Sepolia first, then --list the record it writes in deployments/84532/")
     trig = triggers.upsert_trigger(triggers.row_from_facts(
         onchain.verify_trigger(network, record["trigger"]), scope="deal"))
     facts = onchain.verify_bond(network, record["bond"])
