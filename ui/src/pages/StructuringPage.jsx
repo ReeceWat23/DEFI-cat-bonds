@@ -10,6 +10,7 @@ import ReplayPanel, { ReplaySummary } from '../components/structuring/ReplayPane
 import SavePanel from '../components/structuring/SavePanel'
 import AgentPanel from '../components/structuring/AgentPanel'
 import Management from '../components/structuring/Management'
+import AdminKeyField from '../components/structuring/AdminKeyField'
 import { Note, SubTabs } from '../components/structuring/ui'
 import {
   MTA_EXAMPLE, listProducts, loadHistory, newLeg, newSpec, problems as findProblems, replaySpec, startingThreshold,
@@ -143,6 +144,7 @@ export default function StructuringPage() {
         <Link to="/admin" className="text-xs wkb-mono text-[var(--wkb-ink-muted)] hover:text-[var(--wkb-ink)]">← Admin</Link>
         <h1 className="text-2xl font-semibold text-[var(--wkb-ink)] mt-2">Structuring</h1>
         <p className="text-sm text-[var(--wkb-ink-muted)] mt-1">Model the risk, set the trigger, check it against history.</p>
+        {unlocked && <AdminKeyField />}
       </header>
       {unlocked ? <Dashboard /> : <PasswordGate title="Structuring" onUnlock={() => setUnlocked(true)} />}
     </div>

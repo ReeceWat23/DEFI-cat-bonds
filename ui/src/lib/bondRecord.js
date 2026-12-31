@@ -28,7 +28,7 @@ async function post(path, body, { promptForKey = false } = {}) {
   })
   let res = await send(sessionStorage.getItem(ADMIN_KEY))
   if (res.status === 401 && promptForKey) {
-    sessionStorage.removeItem(ADMIN_KEY)
+    forgetAdminKey()
     res = await send(adminKey())
   }
   const data = await res.json().catch(() => ({}))
@@ -150,16 +150,29 @@ export const TRIGGERS_API = '/api/triggers'
 // browser tab and never built into the app, which anyone can read.
 const ADMIN_KEY = 'rhodex_admin_key'
 
+// Fired whenever the key is set or dropped, so a key field on the page can follow.
+export const ADMIN_KEY_EVENT = 'rhodex-admin-key'
+const announce = () => window.dispatchEvent(new Event(ADMIN_KEY_EVENT))
+
 export function adminKey() {
+  // Some browsers (Cursor's built-in one among them) block prompt() and return null.
   const key = sessionStorage.getItem(ADMIN_KEY) || window.prompt('Admin key:')?.trim()
-  if (!key) throw new Error('an admin key is needed for this')
-  sessionStorage.setItem(ADMIN_KEY, key)
+  if (!key) throw new Error('an admin key is needed for this: enter it in the Admin key field at the top of the page')
+  setAdminKey(key)
   return key
 }
 
-/** Has this tab already been given a key? / Drop a key the server refused. */
+/** Has this tab already been given a key? / Set one / Drop a key the server refused. */
 export const hasAdminKey = () => !!sessionStorage.getItem(ADMIN_KEY)
-export const forgetAdminKey = () => sessionStorage.removeItem(ADMIN_KEY)
+export function setAdminKey(key) {
+  if (sessionStorage.getItem(ADMIN_KEY) === key) return
+  sessionStorage.setItem(ADMIN_KEY, key)
+  announce()
+}
+export function forgetAdminKey() {
+  sessionStorage.removeItem(ADMIN_KEY)
+  announce()
+}
 
 /** Save a trigger row. `{ network, address, dealType, scope }` -> the row (with `ready`). */
 export async function registerTrigger({ network, address, dealType, scope = 'deal' }) {
@@ -169,7 +182,7 @@ export async function registerTrigger({ network, address, dealType, scope = 'dea
     body: JSON.stringify({ network, address, dealType, scope }),
   })
   const data = await res.json().catch(() => ({}))
-  if (res.status === 401) sessionStorage.removeItem(ADMIN_KEY)   // ask again next time
+  if (res.status === 401) forgetAdminKey()   // ask again next time
   if (!res.ok) throw new Error(data.error || `saving the trigger failed (${res.status})`)
   return data.trigger
 }
@@ -231,7 +244,7 @@ export async function refreshEverything() {
     body: '{}',
   })
   const data = await res.json().catch(() => ({}))
-  if (res.status === 401) sessionStorage.removeItem(ADMIN_KEY)
+  if (res.status === 401) forgetAdminKey()
   if (!res.ok) throw new Error(data.error || `refresh failed (${res.status})`)
   return data
 }
