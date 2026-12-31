@@ -10,6 +10,7 @@ import {
   isEvmAddress, sameEvmAddress, evmErrorName,
   useEvmWallet, useEvmBond, useEvmTrigger, useEvmTriggerHistory, useEvmPosition, useEvmReview,
   useEvmActions, useEvmTriggerActions, useEvmCreateTrigger, useEvmCreateBond, useEvmNetworkIdentity, useEvmNetwork,
+  findEvmBondNetwork,
 } from './evm/adapter'
 import {
   isSolanaAddress, useSolanaWallet, useSolanaBond, useSolanaTrigger, useSolanaTriggerHistory,
@@ -80,8 +81,11 @@ export function makeBondRef(input, network = null) {
  */
 export async function resolveBondRef(input) {
   const ref = makeBondRef(input)
-  if (ref?.family !== FAMILY.SOLANA) return ref
-  const network = await findSolanaBondNetwork(ref.address)
+  if (!ref) return ref
+  // EVM too: reads follow the bond's own network, not whatever chain the wallet is on.
+  const network = ref.family === FAMILY.SOLANA
+    ? await findSolanaBondNetwork(ref.address)
+    : await findEvmBondNetwork(ref.address)
   return network ? { ...ref, network } : ref
 }
 
@@ -127,21 +131,21 @@ export function useBond(ref) {
 
 /** @returns {{ trigger: import('./types').TriggerView|undefined, refetch: Function }} */
 export function useTrigger(family, triggerAddress, network) {
-  const evm = useEvmTrigger(onFamily(family, FAMILY.EVM, triggerAddress))
+  const evm = useEvmTrigger(onFamily(family, FAMILY.EVM, triggerAddress), network)
   const solana = useSolanaTrigger(onFamily(family, FAMILY.SOLANA, triggerAddress), network)
   return pick(family, { evm, solana })
 }
 
 /** Newest-first `{value, reportedAt}` list, up to `limit`, read only while `enabled`. */
 export function useTriggerHistory(family, triggerAddress, reportCount, opts, network) {
-  const evm = useEvmTriggerHistory(onFamily(family, FAMILY.EVM, triggerAddress), reportCount, opts)
+  const evm = useEvmTriggerHistory(onFamily(family, FAMILY.EVM, triggerAddress), reportCount, opts, network)
   const solana = useSolanaTriggerHistory(onFamily(family, FAMILY.SOLANA, triggerAddress), reportCount, opts, network)
   return pick(family, { evm, solana })
 }
 
 /** The review window of an API-based (DEAL 011) bond. EVM only for now. */
 export function useBondReview(ref, enabled) {
-  const evm = useEvmReview(on(ref, FAMILY.EVM)?.address, enabled && ref?.family === FAMILY.EVM)
+  const evm = useEvmReview(on(ref, FAMILY.EVM)?.address, enabled && ref?.family === FAMILY.EVM, ref?.network)
   return ref?.family === FAMILY.EVM ? evm : { review: undefined, refetch: () => {} }
 }
 

@@ -535,14 +535,25 @@ export default function DealPage() {
   const [dealRecord, setDealRecord] = useState(null)
   useEffect(() => {
     setDealRecord(null)
-    if (!dealId) return
+    // A numeric dealId is the row id (DEAL 000). Otherwise (DEAL 011 slugs) the
+    // row is found by the bond's network and address, the table's unique key.
+    const numeric = /^\d+$/.test(String(dealId ?? ''))
+    const url = numeric
+      ? `/api/bonds/${dealId}`
+      : bondRef?.network && bondAddress
+        ? `/api/bonds/status?${new URLSearchParams({
+            network: bondRef.network,
+            address: bondAddress.startsWith('0x') ? bondAddress.toLowerCase() : bondAddress,   // stored lowercase
+          })}`
+        : null
+    if (!url) return
     let cancelled = false
-    fetch(`/api/bonds/${dealId}`)
+    fetch(url)
       .then(res => (res.ok ? res.json() : null))
-      .then(data => { if (!cancelled) setDealRecord(data) })
+      .then(data => { if (!cancelled) setDealRecord(numeric ? data : data?.bond ?? null) })
       .catch(() => { if (!cancelled) setDealRecord(null) })
     return () => { cancelled = true }
-  }, [dealId])
+  }, [dealId, bondRef?.network, bondAddress])
 
   const lastCheckTriggered = lastCheck?.triggered
   const lastCheckAt        = lastCheck?.checkedAt

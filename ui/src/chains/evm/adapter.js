@@ -7,8 +7,10 @@ import { useEffect, useState } from 'react'
 import {
   useAccount, useConnect, useDisconnect,
   useReadContracts, useWriteContract, useWaitForTransactionReceipt,
-  useDeployContract, usePublicClient,
+  useDeployContract, usePublicClient, useSwitchChain,
 } from 'wagmi'
+import { readContract } from '@wagmi/core'
+import { config } from './config'
 import { injected } from 'wagmi/connectors'
 import { isAddress, keccak256, toHex, decodeErrorResult } from 'viem'
 import {
@@ -24,6 +26,29 @@ export const isEvmAddress = (s) => isAddress(s)
 
 /** Hex addresses are case-insensitive (checksum casing is cosmetic). */
 export const sameEvmAddress = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase()
+
+/** 'eip155:84532' (or a local 'eip155:31337:anvil') → 84532. null/unknown → undefined = the wallet's chain. */
+export const evmChainIdOf = (network) => {
+  const id = Number(String(network ?? '').split(':')[1])
+  return Number.isInteger(id) && id > 0 ? id : undefined
+}
+
+/** Pin each contract read to a chain when it's known. */
+const onChain = (chainId, contracts) => (chainId ? contracts.map(c => ({ ...c, chainId })) : contracts)
+
+/**
+ * The network that holds a CatBond at this address: every EVM network in the
+ * registry is asked at once, the first in registry order that answers wins.
+ * The local chain is only asked from a local page. null when none has it.
+ */
+export async function findEvmBondNetwork(address) {
+  const local = ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname)
+  const nets = NETWORKS.filter(n => n.family === FAMILY.EVM && (local || n.environment !== 'local'))
+  const found = await Promise.all(nets.map(n =>
+    readContract(config, { chainId: n.chainId, address, abi: CATBOND_ABI, functionName: 'status' })
+      .then(() => n.id, () => null)))
+  return found.find(Boolean) ?? null
+}
 
 /** A free-text note → the bytes32 monitorRef postReport() takes. */
 const noteToMonitorRef = (note) => keccak256(toHex(note.trim() || 'manual-admin-report'))
@@ -155,7 +180,7 @@ export function useEvmBond(ref) {
   const address = ref?.address
   const { data, refetch } = useReadContracts({
     contracts: address
-      ? BOND_FIELDS.map(functionName => ({ address, abi: CATBOND_ABI, functionName }))
+      ? onChain(evmChainIdOf(ref?.network), BOND_FIELDS.map(functionName => ({ address, abi: CATBOND_ABI, functionName })))
       : [],
   })
 
@@ -195,15 +220,15 @@ export function useEvmBond(ref) {
   return { bond, refetch }
 }
 
-export function useEvmTrigger(triggerAddress) {
+export function useEvmTrigger(triggerAddress, network) {
   const { data, refetch } = useReadContracts({
-    contracts: triggerAddress ? [
+    contracts: triggerAddress ? onChain(evmChainIdOf(network), [
       { address: triggerAddress, abi: TRIGGER_ABI, functionName: 'reportCount' },
       { address: triggerAddress, abi: TRIGGER_ABI, functionName: 'latestReport' },
       { address: triggerAddress, abi: TRIGGER_ABI, functionName: 'productConfig' },
       { address: triggerAddress, abi: TRIGGER_ABI, functionName: 'reporter' },
       { address: triggerAddress, abi: TRIGGER_ABI, functionName: 'owner' },
-    ] : [],
+    ]) : [],
   })
   let trigger
   if (data) {
@@ -236,12 +261,12 @@ export function useEvmTrigger(triggerAddress) {
  * deal): DEAL 000 bonds have no review() and would just revert.
  * @returns {{ review: {window: bigint, value: bigint, reportedAt: bigint, startedAt: bigint, deadline: bigint}|undefined, refetch: Function }}
  */
-export function useEvmReview(bondAddress, enabled) {
+export function useEvmReview(bondAddress, enabled, network) {
   const { data, refetch } = useReadContracts({
-    contracts: bondAddress && enabled ? [
+    contracts: bondAddress && enabled ? onChain(evmChainIdOf(network), [
       { address: bondAddress, abi: REVIEW_ABI, functionName: 'reviewWindow' },
       { address: bondAddress, abi: REVIEW_ABI, functionName: 'review' },
-    ] : [],
+    ]) : [],
   })
   let review
   if (data && data[0]?.status === 'success') {
@@ -252,13 +277,13 @@ export function useEvmReview(bondAddress, enabled) {
 }
 
 /** Newest-first slice of a trigger's report log. Only reads while `enabled`. */
-export function useEvmTriggerHistory(triggerAddress, reportCount, { limit = 10, enabled = true } = {}) {
+export function useEvmTriggerHistory(triggerAddress, reportCount, { limit = 10, enabled = true } = {}, network) {
   const count = Number(reportCount ?? 0)
   const { data } = useReadContracts({
     contracts: triggerAddress && enabled
-      ? Array.from({ length: Math.min(count, limit) }, (_, i) => ({
+      ? onChain(evmChainIdOf(network), Array.from({ length: Math.min(count, limit) }, (_, i) => ({
           address: triggerAddress, abi: TRIGGER_ABI, functionName: 'reports', args: [BigInt(count - 1 - i)],
-        }))
+        })))
       : [],
   })
   // reports(i) is a public-array getter → positional tuple [value, reportedAt, reporter, monitorRef].
@@ -268,13 +293,13 @@ export function useEvmTriggerHistory(triggerAddress, reportCount, { limit = 10, 
 export function useEvmPosition(ref, owner, mint) {
   const bond = ref?.address
   const { data, refetch } = useReadContracts({
-    contracts: bond && owner && mint ? [
+    contracts: bond && owner && mint ? onChain(evmChainIdOf(ref?.network), [
       { address: bond, abi: CATBOND_ABI, functionName: 'principalOf',        args: [owner] },
       { address: bond, abi: CATBOND_ABI, functionName: 'alreadyClaimed',     args: [owner] },
       { address: bond, abi: CATBOND_ABI, functionName: 'principalWithdrawn', args: [owner] },
       { address: mint, abi: ERC20_ABI,   functionName: 'balanceOf',          args: [owner] },
       { address: mint, abi: ERC20_ABI,   functionName: 'allowance',          args: [owner, bond] },
-    ] : [],
+    ]) : [],
   })
   let position
   if (data) {
@@ -286,11 +311,33 @@ export function useEvmPosition(ref, owner, mint) {
 
 // ── Writes ───────────────────────────────────────────────────────────────────
 
-/** One write slot: the latest call's state drives one tx banner. */
-function useEvmWriteSlot() {
-  const { writeContract, isPending, data: hash, error } = useWriteContract()
+/**
+ * One write slot: the latest call's state drives one tx banner. With a
+ * chainId, the wallet is asked to switch to it first, so a bond on Base
+ * Sepolia is never written to from whatever chain the wallet happens to be on.
+ */
+function useEvmWriteSlot(chainId) {
+  const { writeContract: write, isPending, data: hash, error } = useWriteContract()
   const { isConfirming, isConfirmed, revertError } = useEvmReceipt(hash)
-  return { writeContract, tx: { isWriting: isPending, isConfirming, isConfirmed, hash, error: error ?? revertError } }
+  const { chainId: walletChain } = useAccount()
+  const { switchChainAsync, isPending: switching } = useSwitchChain()
+  const [switchError, setSwitchError] = useState(null)
+  const writeContract = async (args) => {
+    setSwitchError(null)
+    if (chainId && walletChain !== chainId) {
+      try {
+        await switchChainAsync({ chainId })
+      } catch (e) {
+        setSwitchError(e)
+        return
+      }
+    }
+    write(chainId ? { ...args, chainId } : args)
+  }
+  return {
+    writeContract,
+    tx: { isWriting: isPending || switching, isConfirming, isConfirmed, hash, error: switchError ?? error ?? revertError },
+  }
 }
 
 const postReportCall = (triggerAddress, value, note) => ({
@@ -304,7 +351,7 @@ const postReportCall = (triggerAddress, value, note) => ({
  * panel's report button shares the bond actions' banner, as it always has.
  */
 export function useEvmActions(ref, mint) {
-  const { writeContract, tx } = useEvmWriteSlot()
+  const { writeContract, tx } = useEvmWriteSlot(evmChainIdOf(ref?.network))
 
   const bond = ref?.address
   const call = (functionName, args) =>
