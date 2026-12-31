@@ -13,17 +13,21 @@ Order of work, as agreed:
 
 ## 0. Where we are (verified in the repo)
 
-| Area | State |
-|---|---|
-| Solana program (DEAL001) | Payer-seeded `create_bond`, sponsor is an address. 24 LiteSVM tests. Deployed to devnet. |
-| Devnet | 2 test bonds + 2 canonical triggers (`economic`, `industry`) in `ui/src/chains/solana/devnet.json`. **One full lifecycle on Circle USDC is still unchecked** (DEAL001/README TODO). |
-| Post deal (Build page) | Defaults to Solana when a Solana network exists (ReviewSection). Handshake: draft row in Supabase → deploy on-chain → link address back. |
-| Triggers | Canonical triggers are **hardcoded per network** (`devnet.json` / `constants/abis.js`). Nothing in Supabase says which triggers exist or which product they serve. |
-| Products | JSON files in `api/products/public/` (only `natcat_loss` v1-v3). `rpos.product_id` / `product_version` / `trigger_type` are loose text columns. `private/` is empty. |
-| Supabase | `rpos` (bonds), `natcat` (loss reports). No products, deal types or triggers tables. MCP couldn't reach the DB today ("possibly not accessible"), so table list above comes from the migrations. |
-| NOAA | Plan only, `trigger_spec jsonb` on `rpos`, one blob per deal. |
+
+| Area                     | State                                                                                                                                                                                            |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Solana program (DEAL001) | Payer-seeded `create_bond`, sponsor is an address. 24 LiteSVM tests. Deployed to devnet.                                                                                                         |
+| Devnet                   | 2 test bonds + 2 canonical triggers (`economic`, `industry`) in `ui/src/chains/solana/devnet.json`. **One full lifecycle on Circle USDC is still unchecked** (DEAL001/README TODO).              |
+| Post deal (Build page)   | Defaults to Solana when a Solana network exists (ReviewSection). Handshake: draft row in Supabase → deploy on-chain → link address back.                                                         |
+| Triggers                 | Canonical triggers are **hardcoded per network** (`devnet.json` / `constants/abis.js`). Nothing in Supabase says which triggers exist or which product they serve.                               |
+| Products                 | JSON files in `api/products/public/` (only `natcat_loss` v1-v3). `rpos.product_id` / `product_version` / `trigger_type` are loose text columns. `private/` is empty.                             |
+| Supabase                 | `rpos` (bonds), `natcat` (loss reports). No products, deal types or triggers tables. MCP couldn't reach the DB today ("possibly not accessible"), so table list above comes from the migrations. |
+| NOAA                     | Plan only, `trigger_spec jsonb` on `rpos`, one blob per deal.                                                                                                                                    |
+
 
 ---
+
+
 
 ## 1. Solana launch parity with EVM
 
@@ -31,9 +35,9 @@ Goal: a sponsor can post a Solana deal from Build a Bond, investors can fund it,
 
 Checklist (each needs a test or a manual run logged in `TESTING.md`):
 
-- [ ] **Full devnet lifecycle with Circle USDC**: create → fund coupon → invest → report → trigger or mature → claim/withdraw. This is the one unchecked TODO in DEAL001.
-- [ ] **Post deal on Solana end to end from the UI** (not `setup-devnet.ts`): draft row → deploy → link, with a wallet that is *not* the deployer.
-- [ ] **Failure paths in the handshake**: deploy succeeds but link-bond fails (today fire-and-forget, `ReviewSection.jsx:163`). Needs a retry or a "reconcile" action, otherwise a live bond has no Supabase row.
+- [x] **Full devnet lifecycle with Circle USDC**: create → fund coupon → invest → report → trigger or mature → claim/withdraw. This is the one unchecked TODO in DEAL001.
+- [x] **Post deal on Solana end to end from the UI** (not `setup-devnet.ts`): draft row → deploy → link, with a wallet that is *not* the deployer.
+- [x] **Failure paths in the handshake**: deploy succeeds but link-bond fails (today fire-and-forget, `ReviewSection.jsx:163`). Needs a retry or a "reconcile" action, otherwise a live bond has no Supabase row.
 - [ ] **Mainnet config**: `registry.js` has no Solana mainnet entry. Needs RPC (paid, not the public one), program deploy, upgrade authority plan (multisig vs. deployer key), mainnet USDC mint.
 - [ ] **Company wallet / reporter key** on Solana mainnet: where it lives, who can sign, rotation. Same question for the monitor key.
 - [ ] **Canonical triggers for mainnet** deployed and recorded (see §2, which replaces the hardcoded list).
@@ -42,7 +46,11 @@ Checklist (each needs a test or a manual run logged in `TESTING.md`):
 
 ---
 
+
+
 ## 2. Products, deal types and triggers in Supabase
+
+
 
 ### The problem
 
@@ -119,6 +127,8 @@ With `products` + `trigger_spec` in Supabase, the chain only needs: trigger addr
 
 ---
 
+
+
 ## 3. Internal structuring page
 
 Evolution of `AdminPage.jsx` (1107 lines, hand-rolled step flow) and `BuildBondPage.jsx` (public workshop). Staff-only (password gate stays for now).
@@ -136,11 +146,15 @@ Admin's deploy-trigger and manage-bond steps move into this page; Build a Bond s
 
 ---
 
+
+
 ## 4. Home page simplification (last)
 
 Do after 2 and 3 so we know what the home page needs to point at. Scope TBD in §7 (what to cut). Lapis theme and brutalist button rules stay.
 
 ---
+
+
 
 ## 5. Suggested sequencing
 
@@ -152,12 +166,16 @@ Do after 2 and 3 so we know what the home page needs to point at. Scope TBD in �
 6. Structuring page
 7. Home page
 
+
+
 ## 6. Risks
 
 - Hardcoded trigger addresses in `devnet.json` / `abis.js` drift from the `triggers` table. Fix: the table becomes the source, files become generated.
 - Reporter key is a single point of failure for every live deal. Need an alert on staleness before bonds miss reports.
 - `water-level-api` is on localhost, not launchable as is.
 - Supabase DB was unreachable from the MCP today; check the project isn't paused before migrations.
+
+
 
 ## 7. Open questions (edit inline)
 
@@ -168,3 +186,4 @@ Do after 2 and 3 so we know what the home page needs to point at. Scope TBD in �
 5. **Upgrade authority** on mainnet: multisig (which signers?) or deployer key for now?
 6. **Home page:** what's the goal (convert sponsors? show live bonds? both?) and what should go?
 7. **NOAA hosting** and the NOAA spec §7 questions (peak vs sustained, preliminary vs verified, outages).
+

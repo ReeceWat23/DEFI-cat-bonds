@@ -57,7 +57,7 @@ export const TESTNET_USDC = {
 // is alive — a fresh `run.sh` or a restarted anvil deploys RDX to a new
 // address (deterministic per-anvil, but not stable across restarts), so
 // update this after re-running the fixture. ANVIL/LOCAL ONLY.
-export const LOCAL_RDX_TOKEN = '0x8a791620dd6260079bf849dc5567adc3f2fdc318'
+export const LOCAL_RDX_TOKEN = '0x5fbdb2315678afecb367f032d93f642f64180aa3'
 
 // One canonical, already-deployed public trigger per deal type — reported
 // to by the company wallet, shared by every public bond of that type,
@@ -76,6 +76,6 @@ export const LOCAL_RDX_TOKEN = '0x8a791620dd6260079bf849dc5567adc3f2fdc318'
 // Redeploy and replace before any real network launch, the same way
 // RHODEX_COMPANY_WALLET above is a placeholder to replace.
 export const CANONICAL_TRIGGERS = {
-  economic: '0x959922bE3CAee4b8Cd9a407cc3ac1C251C2007B1',
-  industry: '0x4A679253410272dd5232B3Ff7cF5dbB88f295319',
+  economic: '0x8A791620dd6260079BF849Dc5567aDC3F2FdC318',
+  industry: '0x610178dA211FEF7D417bC0e6FeD39F05609AD788',
 }
