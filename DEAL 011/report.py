@@ -189,11 +189,12 @@ def report(record_path: str, rpc: str = deploy.DEFAULT_RPC, private_key: str | N
         raise ReportError(f"the bond is {STATUS[state['status']]}; reports only matter while it is Active or InReview")
 
     key = private_key or os.environ.get("REPORTER_PK") or (ANVIL_PK if local else None)
-    if not key:
+    if not key and not dry_run:            # a dry run only reads and evaluates, so it needs no key
         raise ReportError("set REPORTER_PK")
-    signer = deploy._cast("wallet", "address", "--private-key", key)
-    if signer.lower() != state["reporter"].lower():
-        raise ReportError(f"signer {signer} is not the trigger's reporter {state['reporter']}")
+    if key:
+        signer = deploy._cast("wallet", "address", "--private-key", key)
+        if signer.lower() != state["reporter"].lower():
+            raise ReportError(f"signer {signer} is not the trigger's reporter {state['reporter']}")
 
     if not replay:
         start = datetime.fromtimestamp(state["active_start"], tz=timezone.utc)
