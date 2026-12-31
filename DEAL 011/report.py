@@ -188,7 +188,7 @@ def report(record_path: str, rpc: str = deploy.DEFAULT_RPC, private_key: str | N
     if STATUS[state["status"]] not in ("Active", "InReview"):
         raise ReportError(f"the bond is {STATUS[state['status']]}; reports only matter while it is Active or InReview")
 
-    key = private_key or os.environ.get("REPORTER_PK") or (ANVIL_PK if local else None)
+    key = private_key or (ANVIL_PK if local else os.environ.get("REPORTER_PK"))   # REPORTER_PK: live chains only
     if not key and not dry_run:            # a dry run only reads and evaluates, so it needs no key
         raise ReportError("set REPORTER_PK")
     if key:

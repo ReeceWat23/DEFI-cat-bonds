@@ -105,6 +105,21 @@ def test_the_deal_picks_its_own_rpc(monkeypatch):
     assert deploy.rpc_for({k: v for k, v in deal.items() if k != "chain_id"}) == deploy.DEFAULT_RPC
     assert "chain_id: one of [31337, 84532]" in deploy.check({**deal, "chain_id": 8453}, spec)
 
+
+def test_a_local_run_never_uses_a_real_key_from_the_environment(monkeypatch):
+    # A real DEPLOYER_PK in .env (loaded by the API modules) once reached local test chains.
+    used = {}
+    class Done(Exception): pass
+    def forge(env, rpc, key):
+        used["key"] = key
+        raise Done
+    monkeypatch.setattr(deploy, "chain_id", lambda rpc: 31337)
+    monkeypatch.setattr(deploy, "run_forge", forge)
+    monkeypatch.setenv("DEPLOYER_PK", "0x" + "1" * 64)
+    with pytest.raises(Done):
+        deploy.deploy(os.path.join(HERE, "deals", "mta-demo.local.json"), rpc="x")
+    assert used["key"] == deploy.ANVIL_PK
+
 # ── listing on the site ──────────────────────────────────────────────────────
 
 @pytest.fixture

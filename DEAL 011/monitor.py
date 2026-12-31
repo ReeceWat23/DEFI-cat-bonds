@@ -221,7 +221,7 @@ def run_once(rpc: str = deploy.DEFAULT_RPC, records: list[str] | None = None, ke
              report_every: int | None = None, dry_run: bool = False, log_dir: str | None = None,
              evidence_dir: str | None = None) -> list[dict]:
     chain = deploy.chain_id(rpc)
-    key = key or os.environ.get("REPORTER_PK") or (report.ANVIL_PK if chain == report.LOCAL_CHAIN else None)
+    key = key or (report.ANVIL_PK if chain == report.LOCAL_CHAIN else os.environ.get("REPORTER_PK"))   # live chains only
     if records is None:
         records = sorted(glob.glob(os.path.join(HERE, "deployments", str(chain), "*.json")))
     log: list[dict] = []

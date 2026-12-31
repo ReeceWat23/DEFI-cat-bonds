@@ -359,7 +359,9 @@ def deploy(deal_path: str, rpc: str = DEFAULT_RPC, private_key: str | None = Non
         if not confirmed:
             raise SystemExit(f"this deploys to {ALLOWED_CHAINS[chain]} and spends gas. Check the plan "
                              "(--check), then rerun with --yes")
-    key = private_key or os.environ.get("DEPLOYER_PK") or (None if live else ANVIL_PK)
+    # DEPLOYER_PK is for live chains only: a local anvil always uses its own funded key,
+    # even when the shell (or a loaded .env) carries a real deployer key.
+    key = private_key or (os.environ.get("DEPLOYER_PK") if live else ANVIL_PK)
     if not key:
         raise SystemExit("set DEPLOYER_PK")
 
