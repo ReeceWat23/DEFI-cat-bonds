@@ -120,6 +120,22 @@ def test_a_local_run_never_uses_a_real_key_from_the_environment(monkeypatch):
         deploy.deploy(os.path.join(HERE, "deals", "mta-demo.local.json"), rpc="x")
     assert used["key"] == deploy.ANVIL_PK
 
+
+def test_errors_never_show_a_private_key(monkeypatch):
+    key = "0x" + "ab12" * 16
+    # cast failing (bad RPC): neither the command line nor its output may carry the key
+    with pytest.raises(RuntimeError) as e:
+        deploy._cast("wallet", "address", "--private-key", key, rpc="http://127.0.0.1:1")
+    assert "ab12ab12" not in str(e.value).lower()
+    shown, text = deploy._redact(["send", "--private-key", key], f"bad key {key[2:].upper()} here")
+    assert "<private key>" in shown and "AB12" not in text and "<private key>" in text
+    # forge failing: the raised error names the command without the key
+    class R: returncode = 1
+    monkeypatch.setattr(deploy.subprocess, "run", lambda *a, **k: R())
+    with pytest.raises(RuntimeError) as e:
+        deploy.run_forge({}, "http://x", key)
+    assert "ab12ab12" not in str(e.value).lower() and "<private key>" in str(e.value)
+
 # ── listing on the site ──────────────────────────────────────────────────────
 
 @pytest.fixture

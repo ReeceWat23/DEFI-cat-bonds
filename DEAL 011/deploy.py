@@ -254,11 +254,24 @@ def check_live(deal: dict, spec: dict, spec_status=None) -> list[str]:
 
 # ── the chain ────────────────────────────────────────────────────────────────
 
+def _redact(args, text: str = "") -> tuple[str, str]:
+    """The command line and output with every private key blanked. Foundry only
+    takes keys as arguments, and error messages end up in logs (public ones on
+    GitHub Actions for a public repo), so a key must never be printed."""
+    keys = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--private-key"]
+    shown = " ".join("<private key>" if a in keys else a for a in args)
+    for k in keys:
+        bare = k[2:] if k.lower().startswith("0x") else k
+        text = re.sub(re.escape(bare), "<private key>", text, flags=re.IGNORECASE)
+    return shown, text
+
+
 def _cast(*args: str, rpc: str | None = None) -> str:
     cmd = ["cast", *args] + (["--rpc-url", rpc] if rpc else [])
     out = subprocess.run(cmd, capture_output=True, text=True)
     if out.returncode != 0:
-        raise RuntimeError(f"cast {' '.join(args)} failed: {out.stderr.strip()}")
+        shown, err = _redact(list(args), out.stderr.strip())
+        raise RuntimeError(f"cast {shown} failed: {err}")
     return out.stdout.strip()
 
 
@@ -275,7 +288,9 @@ def run_forge(env_values: dict, rpc: str, private_key: str) -> None:
     env.update(env_values)
     cmd = ["forge", "script", "script/DeployDeal.s.sol:DeployDeal",
            "--rpc-url", rpc, "--broadcast", "--private-key", private_key, "-v"]
-    subprocess.run(cmd, cwd=HERE, env=env, check=True)
+    # Not check=True: CalledProcessError prints the whole command, key included.
+    if subprocess.run(cmd, cwd=HERE, env=env).returncode != 0:
+        raise RuntimeError(f"{_redact(cmd)[0]} failed; see forge's output above")
 
 
 def created(chain: int) -> dict[str, str]:
