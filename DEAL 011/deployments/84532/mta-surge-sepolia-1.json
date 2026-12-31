@@ -1,0 +1,59 @@
+{
+  "deal_id": "mta-surge-sepolia-1",
+  "chain_id": 84532,
+  "bond": "0xd5106ff0b678052a38d397a1c49b9299ae007b44",
+  "trigger": "0x19b1d2dac69aa1f1e778729d5e442924806e9582",
+  "token": "0xFF1B1F6CAF27C50e51f88D59477B6ac985aba643",
+  "token_decimals": 6,
+  "spec_hash": "3497d22db290fd528f3b61442c20f1752013551852c55c1d47c729c5eccf8cfa",
+  "spec": {
+    "spec_version": 1,
+    "product": {
+      "id": "noaa_water_level",
+      "version": 1
+    },
+    "combine": "all",
+    "event_window_hours": 72,
+    "legs": [
+      {
+        "source_id": "8518750",
+        "label": "The Battery",
+        "metric": "water_level",
+        "aggregate": "max",
+        "op": ">=",
+        "threshold": "8.0",
+        "units": "ft_mllw",
+        "resolution": "6min"
+      },
+      {
+        "source_id": "8531680",
+        "label": "Sandy Hook",
+        "metric": "water_level",
+        "aggregate": "max",
+        "op": ">=",
+        "threshold": "12.0",
+        "units": "ft_mllw",
+        "resolution": "6min"
+      }
+    ],
+    "rules": {
+      "source_offline": "keep_peak_so_far",
+      "review_window_days": 45
+    }
+  },
+  "threshold": 1000000000,
+  "review_window_seconds": 3888000,
+  "max_report_age_seconds": 172800,
+  "endpoint": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter",
+  "sponsor": "0x9106ca8aEA4dbd6C4885b535a70632C6D7610220",
+  "company": "0xE1ea925Bc3Ef4706ca6a22E72FC83828098377B9",
+  "reporter": "0xE1ea925Bc3Ef4706ca6a22E72FC83828098377B9",
+  "deployed_block": 79055123,
+  "coverage": 100000000,
+  "subscription_days": 1,
+  "term_days": 30,
+  "listing": {
+    "cedant": "NYC transit (testnet demo)",
+    "description": "Testnet demo. Pays if The Battery reaches 8.0 ft and Sandy Hook 12.0 ft above MLLW within the same 72 hours, a storm surge on the scale of Sandy (2012). Readings come straight from NOAA tide gauges; every report links to its evidence file. Paid in RDX, the RHODEX test dollar (1 RDX = $1, testnet only)."
+  }
+}
