@@ -37,7 +37,7 @@ const SOLANA_NET = defaultNetwork(FAMILY.SOLANA)
 // ── Shared components ─────────────────────────────────────────────────────────
 
 function ConnectButton({ family = ADMIN_FAMILY, label }) {
-  const { address, isConnected, connect, disconnect } = useWallet(family)
+  const { address, isConnected, connect, disconnect, problem } = useWallet(family)
 
   if (isConnected) {
     return (
@@ -50,7 +50,12 @@ function ConnectButton({ family = ADMIN_FAMILY, label }) {
       </div>
     )
   }
-  return <GhostButton highlight onClick={() => connect()}>{label ? `Connect ${label}` : 'Connect wallet'}</GhostButton>
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <GhostButton highlight onClick={() => connect()}>{label ? `Connect ${label}` : 'Connect wallet'}</GhostButton>
+      {problem && <p role="alert" className="max-w-xs text-xs text-[#b45309]">{problem}</p>}
+    </div>
+  )
 }
 
 function FormField({ label, value, onChange, type = 'text', placeholder = '', hint, className = '' }) {

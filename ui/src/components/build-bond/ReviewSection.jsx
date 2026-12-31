@@ -45,7 +45,7 @@ function estimateMaturityDate() {
 }
 
 function ConnectButton({ family }) {
-  const { address, isConnected, connect, disconnect } = useWallet(family)
+  const { address, isConnected, connect, disconnect, problem } = useWallet(family)
   if (isConnected) {
     return (
       <div className="flex items-center gap-3">
@@ -54,7 +54,12 @@ function ConnectButton({ family }) {
       </div>
     )
   }
-  return <GhostButton highlight onClick={() => connect()}>{family === FAMILY.SOLANA ? 'Connect Solana wallet' : 'Connect wallet'}</GhostButton>
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <GhostButton highlight onClick={() => connect()}>{family === FAMILY.SOLANA ? 'Connect Solana wallet' : 'Connect wallet'}</GhostButton>
+      {problem && <p role="alert" className="max-w-xs text-xs text-[#b45309]">{problem}</p>}
+    </div>
+  )
 }
 
 function Block({ title, children }) {

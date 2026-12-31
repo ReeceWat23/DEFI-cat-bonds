@@ -118,10 +118,32 @@ function useEvmReceipt(hash) {
 
 // ── Wallet ───────────────────────────────────────────────────────────────────
 
+/** Why a connect attempt failed, in words a person can act on. */
+export function evmConnectProblem(err) {
+  if (!err) return null
+  const code = err.code ?? err.cause?.code
+  const name = err.name ?? ''
+  if (name === 'ProviderNotFoundError') return NO_WALLET
+  if (code === 4001 || name === 'UserRejectedRequestError') return 'The wallet declined the connection. Click Connect wallet to try again.'
+  if (code === -32002 || name === 'ResourceUnavailableRpcError')
+    return 'Your wallet already has a connection request waiting. Open the wallet extension and approve it there.'
+  return err.shortMessage || err.message || 'The wallet could not connect.'
+}
+
+const NO_WALLET = 'No wallet found in this browser. Open the page in Chrome, Brave or Firefox with ' +
+  'MetaMask (or another wallet extension) installed. Preview browsers inside editors can\'t reach wallet extensions.'
+
 export function useEvmWallet() {
   const { address, isConnected, connector } = useAccount()
-  const { connect } = useConnect()
+  const { connect: wagmiConnect, error, reset } = useConnect()
   const { disconnect } = useDisconnect()
+  const [missing, setMissing] = useState(false)
+  const connect = () => {
+    reset()
+    const has = typeof window !== 'undefined' && !!window.ethereum
+    setMissing(!has)
+    if (has) wagmiConnect({ connector: injected() })
+  }
   // wagmi remembers the last wallet in localStorage as a plain object. Until
   // (or unless) it really reconnects, it has an address but no methods, and
   // any write throws "connector.getChainId is not a function". Not connected.
@@ -129,8 +151,10 @@ export function useEvmWallet() {
   return {
     address: ready ? address : undefined,
     isConnected: ready,
-    connect: () => connect({ connector: injected() }),
+    connect,
     disconnect: () => disconnect(),
+    /** Why the last connect failed (no wallet, declined, a request already open), or null. */
+    problem: ready ? null : missing ? NO_WALLET : evmConnectProblem(error),
   }
 }
 
