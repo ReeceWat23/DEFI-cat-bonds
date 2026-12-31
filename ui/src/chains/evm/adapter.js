@@ -135,14 +135,28 @@ const NO_WALLET = 'No wallet found in this browser. Open the page in Chrome, Bra
 
 export function useEvmWallet() {
   const { address, isConnected, connector } = useAccount()
-  const { connect: wagmiConnect, error, reset } = useConnect()
+  const { connectors, connect: wagmiConnect, error, reset } = useConnect()
   const { disconnect } = useDisconnect()
   const [missing, setMissing] = useState(false)
-  const connect = () => {
+  const [choosing, setChoosing] = useState(false)
+  // Wallets that announce themselves (EIP-6963): MetaMask, Phantom, Rabby…
+  // each as its own connector. The generic 'injected' one is whoever holds
+  // window.ethereum, which Phantom takes over even when MetaMask is wanted.
+  const wallets = connectors.filter(c => c.type === 'injected' && c.id !== 'injected')
+  const connect = (id) => {
     reset()
+    setMissing(false)
+    setChoosing(false)
+    if (id) {
+      const chosen = connectors.find(c => c.id === id)
+      if (chosen) wagmiConnect({ connector: chosen })
+      return
+    }
+    if (wallets.length > 1) return setChoosing(true)
+    if (wallets.length === 1) return wagmiConnect({ connector: wallets[0] })
     const has = typeof window !== 'undefined' && !!window.ethereum
     setMissing(!has)
-    if (has) wagmiConnect({ connector: injected() })
+    if (has) wagmiConnect({ connector: connectors.find(c => c.id === 'injected') ?? injected() })
   }
   // wagmi remembers the last wallet in localStorage as a plain object. Until
   // (or unless) it really reconnects, it has an address but no methods, and
@@ -153,6 +167,9 @@ export function useEvmWallet() {
     isConnected: ready,
     connect,
     disconnect: () => disconnect(),
+    /** Set while the person is picking between several installed wallets. */
+    choices: choosing && !ready ? wallets.map(c => ({ id: c.id, name: c.name, icon: c.icon })) : null,
+    cancelChoice: () => setChoosing(false),
     /** Why the last connect failed (no wallet, declined, a request already open), or null. */
     problem: ready ? null : missing ? NO_WALLET : evmConnectProblem(error),
   }

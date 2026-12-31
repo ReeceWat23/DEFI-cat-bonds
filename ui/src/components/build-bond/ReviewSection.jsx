@@ -1,3 +1,4 @@
+import WalletChoices from '../WalletChoices'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useWallet, useTrigger, useCreateBond, useNetworkIdentity, useEvmNetwork, isValidAddress, FAMILY, defaultNetwork } from '../../chains'
@@ -45,7 +46,7 @@ function estimateMaturityDate() {
 }
 
 function ConnectButton({ family }) {
-  const { address, isConnected, connect, disconnect, problem } = useWallet(family)
+  const { address, isConnected, connect, disconnect, problem, choices, cancelChoice } = useWallet(family)
   if (isConnected) {
     return (
       <div className="flex items-center gap-3">
@@ -55,8 +56,9 @@ function ConnectButton({ family }) {
     )
   }
   return (
-    <div className="flex flex-col items-start gap-1">
+    <div className="relative flex flex-col items-start gap-1">
       <GhostButton highlight onClick={() => connect()}>{family === FAMILY.SOLANA ? 'Connect Solana wallet' : 'Connect wallet'}</GhostButton>
+      <WalletChoices choices={choices} onPick={connect} onCancel={cancelChoice} />
       {problem && <p role="alert" className="max-w-xs text-xs text-[#b45309]">{problem}</p>}
     </div>
   )

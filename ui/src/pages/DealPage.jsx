@@ -1,3 +1,4 @@
+import WalletChoices from '../components/WalletChoices'
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -72,7 +73,7 @@ function parseError(err) {
 // ── Shared primitives ─────────────────────────────────────────────────────────
 
 function ConnectButton({ family }) {
-  const { address, isConnected, connect, disconnect, problem } = useWallet(family)
+  const { address, isConnected, connect, disconnect, problem, choices, cancelChoice } = useWallet(family)
   if (isConnected) return (
     <div className="flex items-center gap-3">
       <span className="text-sm font-mono text-[var(--rhodex-text-dark-muted)]">{address?.slice(0,6)}...{address?.slice(-4)}</span>
@@ -86,6 +87,7 @@ function ConnectButton({ family }) {
       <ActionButton size="px-4 py-2 text-sm" onClick={() => connect()}>
         Connect Wallet
       </ActionButton>
+      <WalletChoices choices={choices} onPick={connect} onCancel={cancelChoice} />
       {problem && (
         <p role="alert" className="absolute right-0 top-full mt-2 z-20 w-72 border border-red-300 bg-white px-3 py-2 text-left text-xs text-red-700 shadow-sm">
           {problem}
